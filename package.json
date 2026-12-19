@@ -1,0 +1,24 @@
+{
+  "name": "vlogcut",
+  "version": "3.1.0-rc.1",
+  "private": true,
+  "type": "module",
+  "description": "OpenFilm-inspired, Jianying-style AI Vlog editor with MCP support for Antigravity and Codex",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @vlogcut/core && npm run build -w @vlogcut/media && npm run build -w @vlogcut/server && npm run build -w @vlogcut/mcp && npm run build -w @vlogcut/cli && npm run build -w @vlogcut/studio",
+    "test": "node --test --test-isolation=none packages/core/dist/__tests__/*.test.js packages/media/dist/__tests__/*.test.js packages/mcp/dist/__tests__/*.test.js packages/server/dist/__tests__/*.test.js",
+    "studio": "node packages/cli/dist/index.js studio",
+    "mcp": "node packages/mcp/dist/index.js",
+    "build:exe": "node scripts/build-exe.mjs",
+    "check:release": "node scripts/check-release.mjs",
+    "test:studio": "node --test scripts/export-gaps.test.mjs"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "license": "MIT"
+}

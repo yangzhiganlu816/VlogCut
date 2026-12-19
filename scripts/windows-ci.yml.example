@@ -1,0 +1,26 @@
+name: VlogCut Windows
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      VLOGCUT_CPU_ONLY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: npm.cmd ci
+      - run: npm.cmd run build
+      - run: npm.cmd run check:release -- --public
+      - run: npm.cmd run test:studio
+      - run: npm.cmd test
+      - run: npm.cmd run build:exe
+

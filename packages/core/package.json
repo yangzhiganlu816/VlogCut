@@ -1,0 +1,45 @@
+{
+  "name": "@vlogcut/core",
+  "version": "3.1.0-rc.1",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./token-optimizer": {
+      "types": "./dist/token-optimizer/index.d.ts",
+      "import": "./dist/token-optimizer/index.js"
+    },
+    "./intelligence": {
+      "types": "./dist/intelligence/index.d.ts",
+      "import": "./dist/intelligence/index.js"
+    },
+    "./director": {
+      "types": "./dist/director/index.d.ts",
+      "import": "./dist/director/index.js"
+    },
+    "./editing": {
+      "types": "./dist/editing/index.d.ts",
+      "import": "./dist/editing/index.js"
+    },
+    "./handoff": {
+      "types": "./dist/handoff/index.d.ts",
+      "import": "./dist/handoff/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@toon-format/toon": "^4.4.0",
+    "gpt-tokenizer": "^4.1.2",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  },
+  "license": "MIT"
+}

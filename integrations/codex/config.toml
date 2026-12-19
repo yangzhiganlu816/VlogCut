@@ -1,0 +1,8 @@
+[mcp_servers.vlogcut]
+command = "node"
+args = ["C:\\VlogCutSource\\packages\\mcp\\dist\\index.js"]
+
+[mcp_servers.vlogcut.env]
+VLOGCUT_STUDIO_URL = "http://127.0.0.1:4310"
+VLOGCUT_PROJECTS_DIR = "C:\\VlogCutSource\\projects"
+VLOGCUT_AGENT_SOURCE = "codex"

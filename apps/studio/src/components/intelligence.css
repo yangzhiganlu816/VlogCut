@@ -1,0 +1,332 @@
+.vc-ai,
+.vc-open {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  color-scheme: dark;
+}
+.vc-open,
+.vc-ai button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  min-height: 27px;
+  border-radius: 5px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.vc-open {
+  white-space: nowrap;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+.vc-ai button:hover,
+.vc-open:hover {
+  background: var(--bg-elevated);
+}
+.vc-ai button.on {
+  color: var(--text-secondary);
+  background: var(--bg-elevated);
+}
+.vc-ai button.primary {
+  background: var(--bg-elevated);
+  color:var(--text-primary);
+  font-weight: 550;
+  padding: 7px 11px;
+}
+.vc-ai button.primary:hover {
+  background: var(--bg-elevated);
+}
+.vc-ai button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.vc-ai button.vc-plain {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  padding: 3px;
+  opacity: 1;
+}
+.vc-ai input:not([type='checkbox'], [type='range']),
+.vc-ai textarea,
+.vc-ai select {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  outline: 0;
+  background: var(--bg-elevated);
+  color:var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  padding: 7px 9px;
+  margin-top: 5px;
+  resize: vertical;
+}
+.vc-ai input:focus,
+.vc-ai textarea:focus {
+  border-color: var(--border-subtle) !important;
+}
+.vc-ai select option {
+  background: var(--bg-elevated);
+}
+.vc-ai input[type='checkbox'],
+.vc-ai progress {
+  accent-color: var(--text-secondary);
+  vertical-align: middle;
+}
+.vc-ai progress {
+  width: 100%;
+  height: 6px;
+}
+.vc-ai small,
+.vc-muted {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.vc-ai strong {
+  font-size: 13px;
+}
+.vc-ai pre {
+  font: inherit;
+  white-space: pre-wrap;
+  user-select: text;
+  color: var(--text-secondary);
+}
+.vc-ai .vc-error {
+  color: var(--text-secondary);
+  padding: 8px;
+  background: var(--bg-elevated);
+  border-radius: 5px;
+  user-select: text;
+}
+.vc-row,
+.vc-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.vc-row > span:first-child,
+.vc-row > small:first-child,
+.vc-row > strong:first-child,
+.vc-head > span {
+  margin-right: auto;
+}
+.vc-row button {
+  padding: 4px 7px;
+}
+.vc-head {
+  gap: 10px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.vc-head strong {
+  font-size: 15px;
+}
+.vc-head span {
+  color: var(--text-secondary);
+}
+.vc-back {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--bg-elevated);
+  backdrop-filter: blur(9px);
+  z-index: 150;
+}
+.vc-sheet,
+.vc-cut {
+  width: min(890px, 94vw);
+  max-height: 92dvh;
+  overflow: auto;
+  background: var(--bg-elevated);
+  box-shadow: 0 25px 90px #0008;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+}
+.vc-sheet {
+  width: min(660px, 92vw);
+  padding: 20px;
+  display: grid;
+  gap: 12px;
+}
+.vc-evidence {
+  width: 100%;
+  max-height: 56vh;
+  object-fit: contain;
+}
+.vc-columns {
+  display: grid;
+  grid-template-columns: minmax(302px, 44%) 1fr;
+  height: min(715px, calc(92dvh - 64px));
+}
+.vc-form,
+.vc-review,
+.vc-library {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  scrollbar-width: thin;
+}
+.vc-ai :where(.vc-review, .vc-form) > *,
+.vc-library > * {
+  flex-shrink: 0;
+}
+.vc-form {
+  border-right: 1px solid var(--border-subtle);
+}
+.vc-form label {
+  color: var(--text-secondary);
+}
+.vc-form > .primary {
+  min-height: 36px;
+}
+.vc-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.vc-review {
+  background: var(--bg-elevated);
+}
+.vc-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--bg-elevated);
+  border-radius: 8px;
+}
+.vc-library {
+  padding: 12px;
+  gap: 10px;
+}
+.vc-search {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.vc-library .vc-search input {
+  margin: 0;
+}
+.vc-shot {
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 9px;
+}
+.vc-shot .vc-row {
+  gap: 3px;
+}
+.vc-shot .vc-row button {
+  padding: 4px 6px;
+}
+.vc-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--text-secondary);
+  margin: auto;
+  padding: 28px;
+}
+.vc-empty strong {
+  color: var(--text-secondary);
+}
+.vc-ai button.vc-plan {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  text-align: left;
+  padding: 11px 13px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  gap: 4px;
+}
+.vc-ai button.vc-plan.on {
+  border-color: var(--border-subtle);
+  background: var(--bg-elevated);
+}
+.vc-plan small {
+  grid-column: 1/-1;
+}
+.vc-diff {
+  display: block;
+  border-left: 3px solid var(--border-subtle);
+  padding: 6px 10px;
+  background: var(--bg-elevated);
+  border-radius: 4px;
+}
+.vc-diff.changed {
+  border-color: var(--border-subtle);
+}
+.vc-diff.removed {
+  border-color: var(--border-subtle);
+}
+.vc-diff.overlay {
+  border-color: var(--border-subtle);
+}
+.vc-diff.audio {
+  border-color: var(--border-subtle);
+}
+@media (max-width: 690px) {
+  .vc-columns {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+  .vc-form,
+  .vc-review {
+    overflow: visible;
+  }
+}
+.vc-b-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.vc-b-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.vc-b-name {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.vc-b-active {
+  border: 1px solid var(--text-secondary);
+}
+.vc-b-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.vc-b-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 6px;
+}
+.vc-b-compare-grid > .vc-muted {
+  grid-column: 1 / -1;
+}
+.vc-b-gaps {
+  border-left: 2px solid var(--border-subtle);
+  padding-left: 6px;
+}

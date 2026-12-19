@@ -1,0 +1,69 @@
+{
+  "version": "3.0.0",
+  "scenarios": [
+    {
+      "id": "campus-daily-45s",
+      "name": "校园日常 30-60 秒",
+      "genre": "daily-lifestyle",
+      "targetDurationSec": 45,
+      "musicAuthorized": false,
+      "focus": ["natural_sound", "establishing_shot", "action_completeness", "breathing_room"]
+    },
+    {
+      "id": "travel-doc-240s",
+      "name": "旅行纪录 3-5 分钟",
+      "genre": "travel-documentary",
+      "targetDurationSec": 240,
+      "musicAuthorized": false,
+      "focus": ["chronological_order", "j_l_cut", "shot_scale_progression"]
+    },
+    {
+      "id": "cooking-75s",
+      "name": "美食制作 60-90 秒",
+      "genre": "food-cooking",
+      "targetDurationSec": 75,
+      "musicAuthorized": false,
+      "focus": ["step_order", "cut_on_action", "natural_sound"]
+    },
+    {
+      "id": "talking-head-knowledge",
+      "name": "带口播的知识 Vlog",
+      "genre": "talking-head-knowledge",
+      "targetDurationSec": 90,
+      "musicAuthorized": false,
+      "focus": ["dialogue_integrity", "broll_matching", "subtitle_sync"]
+    },
+    {
+      "id": "immersive-no-music",
+      "name": "无配乐沉浸式生活 Vlog",
+      "genre": "immersive-asmr",
+      "targetDurationSec": 60,
+      "musicAuthorized": false,
+      "focus": ["zero_bgm", "ambience_continuity", "static_cuts_allowed"]
+    },
+    {
+      "id": "sports-highlight",
+      "name": "运动高光",
+      "genre": "sports-outdoor",
+      "targetDurationSec": 45,
+      "musicAuthorized": true,
+      "focus": ["action_peak_selection", "beat_alignment_without_truncation", "pacing_contrast"]
+    },
+    {
+      "id": "partial-reedit-range",
+      "name": "已剪成片局部返工",
+      "genre": "daily-lifestyle",
+      "targetDurationSec": 45,
+      "musicAuthorized": false,
+      "focus": ["lock_duration", "untouched_clips_preserved", "three_way_merge"]
+    },
+    {
+      "id": "multi-round-context-reuse",
+      "name": "多次修改后的上下文复用",
+      "genre": "daily-lifestyle",
+      "targetDurationSec": 45,
+      "musicAuthorized": false,
+      "focus": ["delta_timeline", "director_resume", "preview_block_cache"]
+    }
+  ]
+}
