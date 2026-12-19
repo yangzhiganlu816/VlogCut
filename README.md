@@ -58,3 +58,5 @@ npm.cmd test
 
 VlogCut 自有代码与配套文档采用 [MIT License](LICENSE)。分发代码或其实质部分时请保留版权与许可声明。第三方代码、二进制、字体及资源遵循各自条款，详见 [第三方说明](THIRD_PARTY.md)。本许可不改变用户素材的权属。维护者发布前执行 `node scripts/check-release.mjs --public`，并单独复核资源来源和二进制分发材料。
 
+
+RC2 的 AI 接入面板支持 Codex、Antigravity、DeepSeek Harness 桌面版和 Claude Code。详见 [客户端配置与恢复](WINDOWS.md)。

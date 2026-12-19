@@ -2,7 +2,7 @@ export type TrackKind = 'video' | 'audio' | 'text' | 'overlay' | 'any';
 
 export type ClipType = 'video' | 'audio' | 'image' | 'scene' | 'text' | 'subtitle' | 'adjustment';
 
-export type ActorSource = 'human' | 'antigravity' | 'codex' | 'cli' | 'system';
+export type ActorSource = 'human' | 'antigravity' | 'codex' | 'dsh' | 'claude-code' | 'cli' | 'system';
 
 export type AspectRatioPreset = '16:9' | '9:16' | '1:1' | '4:3' | 'custom';
 
@@ -308,7 +308,7 @@ export interface AiActivityLogEntry {
 }
 
 export interface AiCursorState {
-  agent: 'antigravity' | 'codex' | 'cli';
+  agent: 'antigravity' | 'codex' | 'dsh' | 'claude-code' | 'cli';
   time: number;
   label: string;
   updatedAt: string;

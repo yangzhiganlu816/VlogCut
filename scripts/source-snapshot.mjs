@@ -10,7 +10,7 @@ const allow=[/^(WINDOWS.md|README.md|SECURITY.md|CONTRIBUTING.md|THIRD_PARTY.md|
  /^(apps\/studio|packages\/(cli|media|core|server|mcp))\/(package\.json|tsconfig\.json|src\/.+\.(ts|tsx|css))$/,
  /^apps\/studio\/(vite\.config\.ts|index\.html|public\/logo\.svg)$/, /^apps\/desktop-win\/(VlogCut\.csproj|MediaSetup\.cs|MainForm\.cs|Program\.cs|ServerJob\.cs)$/,
  /^scripts\/(portable|benchmark-agent|benchmark-context|benchmark-render|build-exe|check-release|export-gaps.test|source-snapshot|sync-schemas)\.mjs$/, /^scripts\/Launcher\.cs$/, /^scripts\/windows-ci\.yml\.example$/,
- /^(assets\/(editorial-knowledge|master-presets)|integrations\/(shared|antigravity|codex|generic)|benchmarks\/(scenarios|rubric))\/.+\.(md|toml|json|cube)$/];
+ /^(assets\/(editorial-knowledge|master-presets)|integrations\/(shared|antigravity|codex|generic|dsh|claude)|benchmarks\/(scenarios|rubric))\/.+\.(md|toml|json|cube)$/];
 const manifest=[];
 function walk(rel=''){
  for(const e of fs.readdirSync(path.join(root,rel),{withFileTypes:true})){

@@ -22,6 +22,7 @@
     "multer": "^2.5.0",
     "smol-toml": "1.9.1",
     "ws": "^8.18.1",
+    "yaml": "2.9.1",
     "zod": "^3.25.76"
   },
   "devDependencies": {

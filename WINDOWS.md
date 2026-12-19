@@ -18,3 +18,11 @@
 ## 发行边界
 
 项目代码为 MIT。Windows 发布包不附带 FFmpeg 或 FFprobe；它们由用户确认后从 Gyan 上游独立下载，许可、源码及构建信息见上游原始压缩包和 https://www.gyan.dev/ffmpeg/builds/ 。内置的 Node.js、.NET、WebView2 SDK 及 npm 组件保留各自许可，见 licenses 文件夹。WebView2 Runtime 不随包分发。
+
+## DeepSeek Harness 桌面版与 Claude Code
+
+先启动一次对应客户端，让其创建配置目录，然后完全退出。打开 VlogCut → AI 接入 → 选择客户端，确认显示的文件路径和工作台地址正确后再写入。重启客户端，让它调用 `vlog_list_projects` 核对模式及工程。未识别目录时只用手动配置，不要把示例路径直接当成真实路径。
+
+- **DeepSeek Harness**（CLI 参数 `--target dsh`）：默认在 `~/.dsh/profiles/desktop/cordis.patch.yml` 追加 `@deepseek-ai/dsh-mcp-manager/server` 独立行，不重写继承服务集合。Skill 位于 `~/.dsh/skills/vlogcut`，可用 `DSH_HOME` 改变根目录。要求当前桌面版本支持该插件；仅针对 desktop，不修改 web 或 headless。已有同名服务请先在客户端检查，不要重复添加。
+- **Claude Code**（`--target claude`）：添加用户级 `~/.claude.json` 的 `mcpServers.vlogcut` 与 `~/.claude/skills/vlogcut/SKILL.md`，支持 `CLAUDE_CONFIG_DIR`。不写 Claude Desktop。用 `/mcp` 检查连接。只管理自己的条目，不备份整份账户文件；恢复时保留其他客户端状态。请勿分享配置文件。
+- 通过「恢复原配置」或 `setup-agents --restore --target dsh` / `setup-agents --restore --target claude` 撤销。DSH 补丁或已安装 Skill 被改动时请手动合并。配置成功不代表外部模型已经看过或听过视频。

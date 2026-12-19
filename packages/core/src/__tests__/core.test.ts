@@ -765,3 +765,12 @@ test('FIX2：新旧闭隙共用锁定保护，批量失败不影响其他轨道'
   assert.equal(closeGapAfter(doc, 'left').project.tracks.find(t => t.id === track.id)!.clips[1].at, 1);
   assert.equal(closeTrackGaps(doc).project.tracks.find(t => t.id === track.id)!.clips[1].at, 1);
 });
+
+test('DeepSeek Harness 与 Claude Code 不能解锁或改写人工锁轨',()=>{
+  const doc=createEmptyProject('host-lock','宿主保护');
+  doc.tracks.find(t=>t.id==='track-main')!.locked=true;
+  for(const actor of ['dsh','claude-code'] as const){
+    assert.throws(()=>updateTrack(doc,'track-main',{locked:false},actor));
+    assert.throws(()=>addClip(doc,{type:'video',trackId:'track-main',src:'assets/demo.mp4',at:0,inPoint:0,outPoint:2},actor));
+  }
+});

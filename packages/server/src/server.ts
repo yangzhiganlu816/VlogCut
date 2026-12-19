@@ -10,7 +10,7 @@ import { compactTimeline, look, perceive } from './agent-api.js';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
-import { agentStatus, configureAgent, probeLocal, type AgentTarget } from './agent-setup.js';
+import { agentStatus, configureAgent, probeLocal, dshPatch, isAgentTarget, type AgentTarget } from './agent-setup.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
@@ -133,10 +133,12 @@ export function getIntegrationInfo(port: number, projectsDir = resolveDefaultPro
     antigravitySkillSrc: path.join(repoRoot, 'integrations', 'antigravity', 'SKILL.md'),
     codexSkillSrc: path.join(repoRoot, 'integrations', 'codex', 'SKILL.md'),
     sharedSkillsSrc: path.join(repoRoot, 'integrations', 'shared'),
+    dshMcpYaml: dshPatch(command,args,projectsDir,studioUrl),
     claudeMcpJson: JSON.stringify(
       {
         mcpServers: {
           vlogcut: {
+            type: 'stdio',
             command,
             args,
             env: {
@@ -187,7 +189,7 @@ export function getAgentDiagnostics(port = 4310, projectsDirOverride?: string) {
     operationCount: operations.size,
     schemaSha256,
     knowledgeCount: loadKnowledgeBase().length,
-    agents: { codex, antigravity },
+    agents: { codex, antigravity, dsh:agentStatus(info,'dsh'), claude:agentStatus(info,'claude') },
     antigravityConfigured: antigravity.configured,
     codexConfigured: codex.configured,
     sharedSkillsAvailable: fs.existsSync(info.sharedSkillsSrc),
@@ -375,7 +377,7 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
     const info = getIntegrationInfo(actualPort,store.projectsDir);
     try {
       if (action === 'probe') return res.json(await probeLocal(info));
-      if (!['codex','antigravity'].includes(target) || !['install','restore'].includes(action) || typeof version !== 'string') {
+      if (!isAgentTarget(target) || !['install','restore'].includes(action) || typeof version !== 'string') {
         return res.status(400).json({error:'请选择客户端并刷新配置'});
       }
       return res.json(configureAgent(info,target,action,version));
@@ -712,7 +714,7 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
   // Live AI Cursor & Playhead Seek (Editroom-style)
   app.post('/api/projects/:id/ai-cursor', (req, res) => {
     const cursor: AiCursorState = {
-      agent: req.body.agent === 'codex' ? 'codex' : req.body.agent === 'cli' ? 'cli' : 'antigravity',
+      agent: ['codex','dsh','claude-code','cli'].includes(req.body.agent) ? req.body.agent : 'antigravity',
       time: Number(req.body.time ?? 0),
       label: String(req.body.label ?? 'AI 正在编辑...'),
       updatedAt: new Date().toISOString(),

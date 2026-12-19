@@ -130,10 +130,10 @@ program
 
 program
   .command('setup-agents')
-  .description('Print or apply MCP & Skill configuration for Antigravity and Codex')
+  .description('Print or apply MCP & Skill configuration for Antigravity, Codex, DeepSeek Harness and Claude Code')
   .option('--apply', 'Install MCP and Skill for the selected target')
   .option('--restore', 'Restore the previous configuration if unchanged')
-  .option('--target <name>', 'codex or antigravity')
+  .option('--target <name>', 'codex, antigravity, dsh or claude')
   .option('--port <port>', 'Studio bridge port', '4310')
   .action((opts: { apply?: boolean; restore?: boolean; target?: string; port: string }) => {
     const portNum = Number.parseInt(opts.port, 10) || 4310;
@@ -144,12 +144,14 @@ program
       console.log(info.antigravityMcpJson);
       console.log('\n=== Codex (~/.codex/config.toml) ===');
       console.log(info.codexToml);
-      console.log('\nUse --apply --target codex or --apply --target antigravity.');
+      console.log('\n=== DeepSeek Harness Desktop ===\n'+info.dshMcpYaml);
+      console.log('\n=== Claude Code ===\n'+info.claudeMcpJson);
+      console.log('Use --apply --target <codex|antigravity|dsh|claude>.');
       return;
     }
 
-    if ((opts.apply && opts.restore) || (opts.target !== 'codex' && opts.target !== 'antigravity')) {
-      throw Error('请选择 --apply 或 --restore，并指定 --target codex 或 --target antigravity');
+    if ((opts.apply && opts.restore) || (opts.target !== 'codex' && opts.target !== 'antigravity' && opts.target !== 'dsh' && opts.target !== 'claude')) {
+      throw Error('请选择 --apply 或 --restore，并选择 --target codex、antigravity、dsh 或 claude');
     }
     const result = applyAgentIntegration(portNum, opts.target, opts.restore ? 'restore' : 'install');
     console.log(opts.restore ? '已恢复' : '已配置，请重启客户端', result.target, result.config);

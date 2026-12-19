@@ -25,8 +25,8 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function isAiActor(actor: ActorSource): boolean {
-  return actor === 'antigravity' || actor === 'codex';
+export function isAiActor(actor: ActorSource): boolean {
+  return actor === 'antigravity' || actor === 'codex' || actor === 'dsh' || actor === 'claude-code';
 }
 
 function assertTrackEditable(track: Track, actor: ActorSource): void {

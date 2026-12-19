@@ -4,26 +4,64 @@ import os from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { parse } from 'smol-toml';
+import { parseDocument, stringify } from 'yaml';
 import { getFfmpegPath, getFfprobePath } from '@vlogcut/media';
 import type { getIntegrationInfo } from './server.js';
 
 type Info = ReturnType<typeof getIntegrationInfo>;
-export type AgentTarget = 'codex' | 'antigravity';
-type Roots = { home: string; codexHome?: string };
-const defaults = (): Roots => ({ home: os.homedir(), codexHome: process.env.CODEX_HOME });
+export const agentTargets = ['codex','antigravity','dsh','claude'] as const;
+export type AgentTarget = typeof agentTargets[number];
+export function isAgentTarget(value: unknown): value is AgentTarget {
+  return agentTargets.some(t => t === value);
+}
+type Roots = { home: string; codexHome?: string; dshHome?: string; claudeHome?: string };
+const defaults = (): Roots => ({ home: os.homedir(), codexHome: process.env.CODEX_HOME,
+  dshHome:process.env.DSH_HOME, claudeHome:process.env.CLAUDE_CONFIG_DIR });
 const digest = (s: string | null) => createHash('sha256').update(JSON.stringify(s)).digest('hex');
 const read = (p: string) => fs.existsSync(p) ? new TextDecoder('utf-8', {fatal:true,ignoreBOM:true}).decode(fs.readFileSync(p)) : null;
 const isObject = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
 function locations(target: AgentTarget, roots: Roots) {
+  if (target === 'dsh' || target === 'claude') {
+    const dsh = target === 'dsh';
+    const dir = path.resolve(dsh ? roots.dshHome || path.join(roots.home,'.dsh') : roots.claudeHome || path.join(roots.home,'.claude'));
+    const config = dsh ? path.join(dir,'profiles','desktop','cordis.patch.yml')
+      : path.join(roots.claudeHome ? dir : roots.home, '.claude.json');
+    return {dir,config,skill:path.join(dir,'skills','vlogcut'),receipt:path.join(dir,'.vlogcut-install.json')};
+  }
   const codex = target === 'codex';
   const dir = codex ? path.resolve(roots.codexHome || path.join(roots.home,'.codex')) : path.join(roots.home,'.gemini','config');
   const config = path.join(dir, codex ? 'config.toml' : 'mcp_config.json');
   const skill = path.join(dir,'skills','vlogcut');
   return { dir, config, skill, receipt: path.join(dir,'.vlogcut-install.json') };
 }
+// 单独插入一行，不替换 DSH 从 bundle 继承的 servers 集合。
+export function dshPatch(command:string,args:string[],projectsDir:string,studioUrl:string) {
+  const config={serverName:'vlogcut',transport:'stdio',command,args,
+    env:{VLOGCUT_STUDIO_URL:studioUrl,VLOGCUT_PROJECTS_DIR:projectsDir,VLOGCUT_AGENT_SOURCE:'dsh'}};
+  return stringify([{insert:[{id:'mcp-server-vlogcut',name:'@deepseek-ai/dsh-mcp-manager/server',config}]}],{lineWidth:0});
+}
+function dshServers(text:string):Record<string,unknown>{
+  const doc=parseDocument(text,{uniqueKeys:true});
+  if(doc.errors.length||doc.warnings.length)throw Error('YAML');
+  const rows:unknown=doc.toJS({maxAliasCount:30}) ?? [];
+  if(!Array.isArray(rows))throw Error('profile');
+  const servers:Record<string,unknown>={};
+  for(const row of rows){
+    if(!isObject(row))throw Error('row');
+    const inserts=Array.isArray(row.insert)?row.insert:[];
+    for(const item of [row,...inserts]){
+      if(!isObject(item))continue;
+      const cfg=isObject(item.config)?item.config:{};
+      if(item.id==='mcp-server-vlogcut'||cfg.serverName==='vlogcut')servers.vlogcut=cfg;
+      if(isObject(cfg.servers)&&Object.hasOwn(cfg.servers,'vlogcut'))servers.vlogcut=cfg.servers.vlogcut;
+    }
+  }
+  return servers;
+}
 function decode(target: AgentTarget, raw: string | null) {
   const text = (raw ?? '').replace(/^\uFEFF/,'');
   try {
+    if(target==='dsh')return {doc:{},servers:dshServers(text),key:'servers'};
     const doc: unknown = target === 'codex' ? parse(text) : JSON.parse(text.trim() || '{}');
     if (!isObject(doc)) throw Error();
     const key = target === 'codex' ? 'mcp_servers' : 'mcpServers';
@@ -34,7 +72,8 @@ function decode(target: AgentTarget, raw: string | null) {
 }
 function skillFiles(info: Info, target: AgentTarget, dir: string) {
   const files = new Map<string,string>();
-  files.set(path.join(dir,'SKILL.md'), fs.readFileSync(target === 'codex' ? info.codexSkillSrc : info.antigravitySkillSrc,'utf8'));
+  const src=path.join(info.repoRoot,'integrations',target,'SKILL.md');
+  files.set(path.join(dir,'SKILL.md'),fs.readFileSync(src,'utf8'));
   for (const name of fs.readdirSync(info.sharedSkillsSrc).filter(n => n.endsWith('.md')).sort()) {
     files.set(path.join(dir,'shared',name), fs.readFileSync(path.join(info.sharedSkillsSrc,name),'utf8'));
   }
@@ -42,14 +81,14 @@ function skillFiles(info: Info, target: AgentTarget, dir: string) {
 }
 export function agentStatus(info: Info, target: AgentTarget, roots = defaults()) {
   const p = locations(target,roots);
-  const base = {target, config:p.config, skill:p.skill, detected:fs.existsSync(p.dir), managed:fs.existsSync(p.receipt)};
+  const base = {target, config:p.config, skill:p.skill, detected:fs.existsSync(target==='dsh'?path.dirname(p.config):p.dir)||fs.existsSync(p.config), managed:fs.existsSync(p.receipt)};
   try {
     const raw = read(p.config);
     const {servers} = decode(target,raw);
     const configured = Object.hasOwn(servers,'vlogcut');
     const entry = servers.vlogcut;
-    const matches = isObject(entry) && entry.command === info.command && JSON.stringify(entry.args ?? []) === JSON.stringify(info.args)
-      && isObject(entry.env) && entry.env.VLOGCUT_PROJECTS_DIR === info.projectsDir && entry.env.VLOGCUT_STUDIO_URL === info.studioUrl;
+    const matches = isObject(entry) && entry.enabled !== false && entry.command === info.command && JSON.stringify(entry.args ?? []) === JSON.stringify(info.args)
+      && isObject(entry.env) && entry.env.VLOGCUT_AGENT_SOURCE === (target === 'claude' ? 'claude-code' : target) && entry.env.VLOGCUT_PROJECTS_DIR === info.projectsDir && entry.env.VLOGCUT_STUDIO_URL === info.studioUrl;
     return {...base, configured, matches, version:digest(raw), error:null};
   } catch { return {...base, configured:false, matches:false, version:null, error:'配置无法读取或格式错误，不会覆盖'}; }
 }
@@ -61,7 +100,7 @@ function replace(file:string, value:string|null) {
   finally { if(fs.existsSync(tmp))fs.unlinkSync(tmp); }
 }
 export function configureAgent(info:Info,target:AgentTarget,action:'install'|'restore',version:string,roots=defaults()) {
-  if(!['codex','antigravity'].includes(target)||!['install','restore'].includes(action))throw Error('请选择一个支持的客户端和操作');
+  if(!isAgentTarget(target)||!['install','restore'].includes(action))throw Error('请选择一个支持的客户端和操作');
   const p=locations(target,roots);
   if (fs.lstatSync(p.dir,{throwIfNoEntry:false})?.isSymbolicLink()) throw Error('目标目录为链接，请手动合并');
   const raw=read(p.config);
@@ -72,8 +111,10 @@ export function configureAgent(info:Info,target:AgentTarget,action:'install'|'re
   const writes=new Map<string,string|null>();
   const backup=p.config+'.vlogcut-backup';
   for(const f of [p.config,p.receipt,backup,...skills.keys()]) {
-    for(let x=f;x!==p.dir;x=path.dirname(x)){
+    const boundary = target === 'claude' && (f === p.config || f === backup) ? path.dirname(p.config) : p.dir;
+    for(let x=f;;x=path.dirname(x)){
       if(path.dirname(x)===x||fs.lstatSync(x,{throwIfNoEntry:false})?.isSymbolicLink())throw Error('目标含链接，请改为手动配置');
+      if(x===boundary)break;
     }
     before.set(f,read(f));
   }
@@ -81,9 +122,24 @@ export function configureAgent(info:Info,target:AgentTarget,action:'install'|'re
   if(action==='install') {
     if(!fs.existsSync(info.mcpEntry))throw Error('本地 MCP 程序缺失，请重新完整解压');
     if(Object.hasOwn(servers,'vlogcut')||before.get(p.receipt)!==null||before.get(backup)!==null)throw Error('已有同名配置或备份，拒绝覆盖。可先恢复或手动合并。');
-    const next=target==='codex' ? `${raw ?? ''}\n${info.codexToml}\n` : JSON.stringify({...doc,[key]:{...servers,vlogcut:JSON.parse(info.antigravityMcpJson).mcpServers.vlogcut}},null,2)+'\n';
-    if(!decode(target,next).servers.vlogcut)throw Error('写入前校验失败');
-    if(raw!==null)writes.set(backup,raw);
+    let next:string;
+    if(target==='codex') next=(raw??'')+'\n'+info.codexToml+'\n';
+    else if(target==='dsh') {
+      if(!fs.existsSync(path.dirname(p.config)))throw Error('请先启动一次 DeepSeek Harness 桌面版');
+      const base=raw??'';
+      const y=parseDocument(base);
+      if(y.contents && 'flow' in y.contents && y.contents.flow){
+        const patch=parseDocument(info.dshMcpYaml).toJS();
+        y.add(patch[0]);next=y.toString();
+      }else next=base.trimEnd()+'\n'+info.dshMcpYaml;
+    }else {
+      const entry=JSON.parse(target==='claude'?info.claudeMcpJson:info.antigravityMcpJson).mcpServers.vlogcut;
+      next=JSON.stringify({...doc,[key]:{...servers,vlogcut:entry}},null,2)+'\n';
+    }
+    const installedEntry=decode(target,next).servers.vlogcut;
+    if(!installedEntry)throw Error('写入前校验失败');
+    // Claude Code 的用户文件还保存客户端运行状态，不复制整份文件；仅跟踪本条配置。
+    if(raw!==null && target!=='claude')writes.set(backup,raw);
     const created:Record<string,string>={};
     for(const [file,body] of skills){
       const old=before.get(file);
@@ -92,18 +148,24 @@ export function configureAgent(info:Info,target:AgentTarget,action:'install'|'re
       writes.set(file,body);created[path.relative(p.skill,file)]=digest(body);
     }
     writes.set(p.config,next);
-    writes.set(p.receipt,JSON.stringify({target,original:digest(raw),installed:digest(next),created}));
+    writes.set(p.receipt,JSON.stringify({target,original:digest(raw),installed:digest(next),entryHash:digest(JSON.stringify(installedEntry)),hadServers:Object.hasOwn(doc,key),created}));
   } else {
     const record=JSON.parse(before.get(p.receipt) ?? 'null');
-    const original=before.get(backup) ?? null;
-    if(!record||record.target!==target||record.installed!==digest(raw)||record.original!==digest(original)||!isObject(record.created))throw Error('配置或备份已变化，不能自动恢复，请手动合并');
+    let original=before.get(backup) ?? null;
+    if(!record || record.target!==target || !isObject(record.created))throw Error('找不到可恢复的接入记录');
+    if(target==='claude'){
+      if(!servers.vlogcut || digest(JSON.stringify(servers.vlogcut))!==record.entryHash)throw Error('Claude Code 配置已变化，不能自动恢复');
+      delete servers.vlogcut;
+      if(!record.hadServers&&!Object.keys(servers).length)delete doc[key];
+      original=record.original===digest(null)&&!Object.keys(doc).length?null:JSON.stringify(doc,null,2)+'\n';
+    } else if(record.installed!==digest(raw)||record.original!==digest(original))throw Error('配置或备份已变化，不能自动恢复，请手动合并');
     for(const [key,hash] of Object.entries(record.created)){
       const file=path.resolve(p.skill,key);
       if(!skills.has(file)||digest(before.get(file)??null)!==hash)throw Error('Skill 已被修改，不能自动移除');
       writes.set(file,null);
     }
     writes.set(p.config,original);writes.set(p.receipt,null);
-    if(original!==null)writes.set(backup,null);
+    if(target!=='claude' && original!==null)writes.set(backup,null);
   }
   const done:string[]=[];
   try {

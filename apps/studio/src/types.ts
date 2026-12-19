@@ -193,7 +193,7 @@ export interface ProjectDocument {
 }
 
 export interface AiCursorState {
-  agent: 'antigravity' | 'codex' | 'cli';
+  agent: 'antigravity' | 'codex' | 'dsh' | 'claude-code' | 'cli';
   time: number;
   label: string;
   updatedAt: string;
@@ -292,7 +292,7 @@ export interface AiAnnotation {
 export interface AiActivityLogEntry {
   id: string;
   timestamp: string;
-  source: 'human' | 'antigravity' | 'codex' | 'cli' | 'system';
+  source: 'human' | 'antigravity' | 'codex' | 'dsh' | 'claude-code' | 'cli' | 'system';
   action: string;
   summary: string;
 }
@@ -373,6 +373,8 @@ export interface IntegrationInfo {
   studioUrl: string;
   mcpEntry: string;
   repoRoot: string;
+  dshMcpYaml: string;
+  claudeMcpJson: string;
   antigravityMcpJson: string;
   codexToml: string;
   setupCommand: string;

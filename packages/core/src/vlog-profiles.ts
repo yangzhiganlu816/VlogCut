@@ -8,7 +8,7 @@ import type {
 } from './types.js';
 import type { SfxId } from './shotcards.js';
 import { FILTER_PRESETS } from './presets.js';
-import { addMarker, reframeProject } from './timeline-ops.js';
+import { addMarker, reframeProject, isAiActor } from './timeline-ops.js';
 
 export interface VlogGenreProfile {
   id: string;
@@ -212,7 +212,7 @@ export function applyVlogProfile(
   next.vlogProfile = { genreId: genre.id, durationTier: tier.id };
 
   for (const track of next.tracks) {
-    if (track.locked && (actor === 'antigravity' || actor === 'codex')) continue;
+    if (track.locked && isAiActor(actor)) continue;
     for (const clip of track.clips) {
       if (clip.type === 'video' || clip.type === 'image') {
         clip.filter = {

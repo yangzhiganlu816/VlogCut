@@ -210,7 +210,7 @@ function main() {
         '',
         '1. 双击根目录 VlogCut.exe 即可直接启动（内置 WebView2 桌面端 + 本地 4310 服务 + 自动硬件编码 / CPU 回退）。',
         '2. bin\\vlogcut-cli.exe：命令行与服务入口（studio / render / jumpcut / doctor / setup-agents）。',
-        '3. bin\\vlogcut-mcp.exe：独立 MCP 协议端（可在 Studio 右上角点击 AI 接入 ->「立即一键写入本机」或运行 `bin\\vlogcut-cli.exe setup-agents --apply --target codex` 自动写入 Antigravity 与 Codex）。',
+        '3. bin\\vlogcut-mcp.exe：独立 MCP 协议端（可在 Studio 右上角点击 AI 接入 ->「选择客户端并确认」或运行 `bin\\vlogcut-cli.exe setup-agents --apply --target codex` 配置选定的客户端（codex / antigravity / dsh / claude））。',
         '4. projects\\：默认 Vlog 工程与导出成片存放目录；支持整体打包移动该文件夹。',
       ].join('\r\n') + '\r\n',
       'utf8'

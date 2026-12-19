@@ -390,8 +390,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
             if (p.projectId === get().activeProjectId && p.snapshot) {
               applySnapshot(p.snapshot);
               set((s) => ({ reviewSyncVersion: s.reviewSyncVersion + 1 }));
-              if (p.source === 'antigravity' || p.source === 'codex' || p.source === 'system') {
-                const tag = p.source === 'antigravity' ? 'Antigravity' : p.source === 'codex' ? 'Codex' : 'OpenFilm';
+              if (p.source === 'antigravity' || p.source === 'codex' || p.source === 'dsh' || p.source === 'claude-code' || p.source === 'system') {
+                const tag = p.source === 'antigravity' ? 'Antigravity' : p.source === 'codex' ? 'Codex' : p.source === 'dsh' ? 'DeepSeek Harness' : p.source === 'claude-code' ? 'Claude Code' : 'OpenFilm';
                 get().showToast(`${tag} 已同步: ${p.summary}`, 'cyan');
               }
             }
