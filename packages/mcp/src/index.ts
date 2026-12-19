@@ -7,7 +7,7 @@ import { registerVlogcutTools } from './tools.js';
 export async function startMcpServer() {
   const server = new McpServer({
     name: 'vlogcut',
-    version: '3.1.0-rc.2',
+    version: '3.1.0-beta.1',
   });
 
   const bridge = new StudioBridge();

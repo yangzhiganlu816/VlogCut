@@ -136,7 +136,7 @@ export const TopBar: React.FC = () => {
             <line x1="358" y1="168" x2="296" y2="294" stroke="url(#vc-top-b)" strokeWidth="58" strokeLinecap="round" />
           </svg>
           <span className="text-[12px] font-semibold tracking-tight text-[var(--text-primary)]">
-            VlogCut <small className="studio-version">3.1.0-rc.2</small>
+            VlogCut <small className="studio-version" title="3.1.0-beta.1">Beta 1</small>
           </span>
         </div>
 

@@ -1,6 +1,6 @@
 {
   "name": "@vlogcut/cli",
-  "version": "3.1.0-rc.2",
+  "version": "3.1.0-beta.1",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -11,9 +11,9 @@
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@vlogcut/core": "3.1.0-rc.2",
-    "@vlogcut/media": "3.1.0-rc.2",
-    "@vlogcut/server": "3.1.0-rc.2",
+    "@vlogcut/core": "3.1.0-beta.1",
+    "@vlogcut/media": "3.1.0-beta.1",
+    "@vlogcut/server": "3.1.0-beta.1",
     "commander": "^13.1.0"
   },
   "devDependencies": {

@@ -1,9 +1,9 @@
 ---
 name: vlogcut
-description: 通过 VlogCut 3.1 RC 的 12 个精简 MCP 入口，面向外部 AI Agent 完成素材取证、导演工作流、意图编译、审片返工、局部重剪与导出质检。
+description: 通过 VlogCut Beta 1 的 12 个精简 MCP 入口，面向外部 AI Agent 完成素材取证、导演工作流、意图编译、审片返工、局部重剪与导出质检。
 ---
 
-# VlogCut 3.1 RC (Antigravity Skill)
+# VlogCut Beta 1 (Antigravity Skill)
 
 默认暴露 12 个 MCP 工具（完整细粒度操作通过 `vlog_discover_tools` 按需发现，`vlog_read` / `vlog_write` 路由执行）：
 

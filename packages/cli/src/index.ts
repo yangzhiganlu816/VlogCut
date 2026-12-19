@@ -22,7 +22,7 @@ const program = new Command();
 program
   .name('vlogcut')
   .description('VlogCut CLI — OpenFilm-inspired Jianying-style AI Vlog editor for Antigravity & Codex')
-  .version('3.1.0-rc.2');
+  .version('3.1.0-beta.1');
 
 import {writeFileSync} from 'node:fs';
 program.command('cloud-smoke <projectId>').description('使用 VLOGCUT_API_KEY，发送两轮合成样例，可能扣费').option('--confirm-paid').option('-d, --projects-dir <dir>').action(async(id,opts)=>{

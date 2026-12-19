@@ -1,6 +1,6 @@
 {
   "name": "@vlogcut/mcp",
-  "version": "3.1.0-rc.2",
+  "version": "3.1.0-beta.1",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -19,9 +19,9 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.8.0",
     "@toon-format/toon": "^4.4.0",
-    "@vlogcut/core": "3.1.0-rc.2",
-    "@vlogcut/media": "3.1.0-rc.2",
-    "@vlogcut/server": "3.1.0-rc.2",
+    "@vlogcut/core": "3.1.0-beta.1",
+    "@vlogcut/media": "3.1.0-beta.1",
+    "@vlogcut/server": "3.1.0-beta.1",
     "gpt-tokenizer": "^4.1.2",
     "zod": "^3.24.2",
     "zod-to-json-schema": "^3.25.2"

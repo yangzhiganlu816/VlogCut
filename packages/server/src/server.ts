@@ -179,7 +179,7 @@ export function getAgentDiagnostics(port = 4310, projectsDirOverride?: string) {
   const schemaSha256 = createHash('sha256').update(JSON.stringify(directorSchemas)).digest('hex');
   return {
     ok: fs.existsSync(info.mcpEntry),
-    version: '3.1.0-rc.2',
+    version: '3.1.0-beta.1',
     mcpEntry: info.mcpEntry,
     mcpExists: fs.existsSync(info.mcpEntry),
     isPackaged: info.isPackaged,
@@ -334,7 +334,7 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
     res.json({
       ok: true,
       service: 'vlogcut-studio',
-      version:'3.1.0-rc.2',
+      version:'3.1.0-beta.1',
       port: actualPort,
       projectsDir: store.projectsDir,
       activeProjectId: defaultProjectId,

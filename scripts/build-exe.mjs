@@ -205,7 +205,7 @@ function main() {
     fs.writeFileSync(
       path.join(releaseDir, '使用说明.txt'),
       [
-        'VlogCut Studio 3.1.0-rc.2 (Windows 桌面便携版)',
+        'VlogCut Studio 3.1.0-beta.1 (Windows 桌面便携版)',
         '====================================',
         '',
         '1. 双击根目录 VlogCut.exe 即可直接启动（内置 WebView2 桌面端 + 本地 4310 服务 + 自动硬件编码 / CPU 回退）。',

@@ -15,7 +15,7 @@ for(const f of ['VlogCut.exe','app','integrations','assets','licenses/npm-notice
  fs.cpSync(src,path.join(out,f),{recursive:true,filter:p=>!fs.lstatSync(p).isSymbolicLink()});
 }
 for(const f of ['LICENSE','THIRD_PARTY.md','WINDOWS.md'])fs.copyFileSync(path.join(root,f),path.join(out,f));
-fs.copyFileSync(path.join(root,'WINDOWS.md'),path.join(out,'使用说明.txt'));
+fs.writeFileSync(path.join(out,'使用说明.txt'),'\uFEFF'+fs.readFileSync(path.join(root,'WINDOWS.md'),'utf8'));
 const sha=f=>createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 assert.equal(sha(process.execPath),sha(path.join(out,'bin/node.exe')));
 const license=process.env.VLOGCUT_NODE_LICENSE;

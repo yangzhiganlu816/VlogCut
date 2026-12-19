@@ -1,28 +1,83 @@
-# Windows x64 快速开始
+# VlogCut Beta 1 · Windows 使用教程
 
-1. 使用测试版 `VlogCut-3.1.0-rc.2-Windows-x64.zip`，不是 GitHub 自动生成的 Source code。完整解压到自己的可写文件夹，不要在压缩包里运行。
-2. 双击 `VlogCut.exe`。已包含 Node.js 和自包含桌面运行时，不需要 npm 或 .NET SDK。首次使用请同意从 GitHub 下载约 109 MB 的 FFmpeg 工具，应用对固定版本执行 SHA-256 校验。下载完成后可离线剪辑。请预留至少 1 GB，媒体与导出另计。
-3. 网络不通时，另从 https://github.com/GyanD/codexffmpeg/releases/download/8.1.1/ffmpeg-8.1.1-essentials_build.zip 下载，保持原文件名，将整个 ZIP 放到 `VlogCut.exe` 同目录，重新打开即可。不要替换为来源不明的程序。
-4. 建议使用 Windows 11 x64。缺少 WebView2 时尝试使用默认浏览器，使用期间请保留启动窗口。程序没有代码签名，请核对官方仓库与 SHA256SUMS.txt，遵守系统安全提示。
-5. 在 Studio 新建工程，导入素材、编辑、保存与导出。工程默认位于 `projects`。升级时先备份工程，再解压到新目录。不要覆盖已有工程。
-6. 可选：首次初始化完成后，在 Studio 的 AI 接入界面复制 MCP 配置，连接支持 MCP 的客户端。不含模型或付费额度。不使用 Agent 也能手动编辑。只对可信客户端授权，首次试验请使用副本。
+**第一次用，先剪两段测试视频。** 能播放、保存、导出后，再接入 AI。这样遇到问题时，容易分清是媒体组件还是 Agent 连接出了问题。
 
-## RC2 首次使用
+## 1. 下载与启动
 
-- 下载中断后，重新打开并同意继续即可从断点恢复（上游不支持时从头下载）。网络受限时选择离线 ZIP；不会自动上传工程。程序校验 8.1.1 固定版本，不能换用其他版本的可执行文件。
-- 手动剪辑可直接跳过接入。点击 AI 接入，查看 FFmpeg、FFprobe 和本机 MCP 握手结果，核对工作台地址与项目路径。仅检测配置目录，不保证客户端已安装或已经连接。
-- 选择 Codex 或 Antigravity，核对路径后明确确认。Codex 优先使用 CODEX_HOME；Antigravity 使用 .gemini/config。不同布局请复制配置手动合并。配置与剪辑 Skill 只写入所选目标，已有同名或冲突内容拒绝覆盖。
-- 完成后重启客户端，请它执行 vlog_list_projects，确认模式和工程。迁移程序前可先点恢复原配置。配置、备份或新增 Skill 已被修改时不自动覆盖，请自行核对同目录 .vlogcut-backup 文件，勿分享备份。
-- 命令行仅预览：setup-agents；安装或恢复须显式指定 --apply 或 --restore 并加 --target codex 或 --target antigravity。
+1. 打开 [Beta 1 发布页](https://github.com/yangzhiganlu816/VlogCut/releases/tag/v3.1.0-beta.1)，在 Assets 里下载 `VlogCut-3.1.0-beta.1-Windows-x64.zip`。名称含 `source` 的是源码，不能直接双击运行。
+2. 推荐 Windows 11 x64。先预留至少 1 GB，素材、缓存和导出另算。右键 ZIP → **全部解压** 到自己的可写文件夹。保留 `bin`、`app` 等子目录，不要单独移动 EXE。此测试版未签名；请对照发布页校验值，遵守系统安全提示。
+3. 双击 `VlogCut.exe`。首次启动会询问是否下载 FFmpeg 8.1.1（约 109 MB），选「是」后等待校验。中断后可重新打开续传；服务器不支持续传时会从头开始。初始化完成后，手动剪辑无需联网。无需另外安装 Node.js、npm 或 .NET SDK。
+4. 看到带有「媒体素材」、预览区和时间轴的工作台，说明启动成功。首次提示中可以点「跳过」；之后仍能从右上角进入「AI 接入」。缺少 WebView2 时会尝试用浏览器打开，请保留启动窗口。
 
-## 发行边界
+**网络慢或离线？** 在网络可用的电脑下载 [FFmpeg 8.1.1 原始 ZIP](https://github.com/GyanD/codexffmpeg/releases/download/8.1.1/ffmpeg-8.1.1-essentials_build.zip)，不要解压。将 `ffmpeg-8.1.1-essentials_build.zip` 放到 `VlogCut.exe` 旁边后启动；也可拒绝在线下载，在下一步选择离线 ZIP。程序会验证 SHA-256。不要改名冒充其他版本。
 
-项目代码为 MIT。Windows 发布包不附带 FFmpeg 或 FFprobe；它们由用户确认后从 Gyan 上游独立下载，许可、源码及构建信息见上游原始压缩包和 https://www.gyan.dev/ffmpeg/builds/ 。内置的 Node.js、.NET、WebView2 SDK 及 npm 组件保留各自许可，见 licenses 文件夹。WebView2 Runtime 不随包分发。
+**可选：核对下载文件。** 在下载文件夹打开 PowerShell：
 
-## DeepSeek Harness 桌面版与 Claude Code
+```powershell
+Get-FileHash .\VlogCut-3.1.0-beta.1-Windows-x64.zip -Algorithm SHA256
+```
 
-先启动一次对应客户端，让其创建配置目录，然后完全退出。打开 VlogCut → AI 接入 → 选择客户端，确认显示的文件路径和工作台地址正确后再写入。重启客户端，让它调用 `vlog_list_projects` 核对模式及工程。未识别目录时只用手动配置，不要把示例路径直接当成真实路径。
+与同一发布页 `SHA256SUMS.txt` 中 Windows 那一行比较。若不同，请勿运行。
 
-- **DeepSeek Harness**（CLI 参数 `--target dsh`）：默认在 `~/.dsh/profiles/desktop/cordis.patch.yml` 追加 `@deepseek-ai/dsh-mcp-manager/server` 独立行，不重写继承服务集合。Skill 位于 `~/.dsh/skills/vlogcut`，可用 `DSH_HOME` 改变根目录。要求当前桌面版本支持该插件；仅针对 desktop，不修改 web 或 headless。已有同名服务请先在客户端检查，不要重复添加。
-- **Claude Code**（`--target claude`）：添加用户级 `~/.claude.json` 的 `mcpServers.vlogcut` 与 `~/.claude/skills/vlogcut/SKILL.md`，支持 `CLAUDE_CONFIG_DIR`。不写 Claude Desktop。用 `/mcp` 检查连接。只管理自己的条目，不备份整份账户文件；恢复时保留其他客户端状态。请勿分享配置文件。
-- 通过「恢复原配置」或 `setup-agents --restore --target dsh` / `setup-agents --restore --target claude` 撤销。DSH 补丁或已安装 Skill 被改动时请手动合并。配置成功不代表外部模型已经看过或听过视频。
+## 2. 不用 AI，先做一条小样
+
+1. 点击左上角工程名旁的 **＋**，输入 `first-cut` 并点「创建」。确认顶部当前工程，不要误改演示项目。
+2. 在「媒体素材」点 **导入素材**，选两段短视频。把第一段拖到主视频轨起点，第二段拖到第一段末尾。也可以双击素材快速入轨；注意播放头位置。
+3. 播放一次。选中镜头，在右侧调整「源入点」「源出点」；在「音频」调整音量。切短中间镜头后看一下后方是否留了空隙。闭合本轨不会替你移动其他音轨，操作后要重新听一遍。
+4. 点 **保存工程**（Ctrl+S）。切换到另一个工程再切回来，确认修改仍在。保存工程不是导出视频。
+5. 右上角点 **导出 → 导出 MP4**。不确定时保留工程分辨率与自动编码。遇到黑场提示先取消，查看提示时间附近的画面轨，特别是音乐是否比画面长。如果黑场是有意设计，再确认保留。
+6. 在导出结果里下载或打开 MP4，检查开头、切点、音量和最后一秒。默认工程根是便携目录下的 `projects`，每个工程中通常有 `film.html`、`assets` 和 `exports`。备份时复制**整个工程文件夹**，包括 `.vlogcut`，不要只复制 HTML。
+
+## 3. 接入你自己的 Agent（可选）
+
+VlogCut 不附带模型、API Key 或订阅额度。MCP 是 Agent 调用剪辑工具的连接；Skill 是告诉它如何看片、选材和保护人工编辑的说明。**提示词发到外部 Agent 的聊天框，不是 VlogCut 里。**
+
+先安装并运行一次客户端，再完全退出。打开 VlogCut → **AI 接入** → 检查 FFmpeg、FFprobe 和 MCP 工具数 → 选择客户端 → 核对配置文件、Skill 路径和工程目录 → 点击「接入」并确认。重启客户端，保留 VlogCut 窗口。每次只配置选中的客户端。
+
+| 客户端 | 默认接入位置与注意事项 |
+|---|---|
+| Codex | `~/.codex/config.toml`，优先使用 `CODEX_HOME`。确认界面所示位置与自己使用的实例相同。 |
+| Antigravity | `~/.gemini/config/mcp_config.json`。不同版本目录可能不同，不匹配时改用手动合并。 |
+| DeepSeek Harness 桌面版 | `~/.dsh/profiles/desktop/cordis.patch.yml`，支持 `DSH_HOME`。要求宿主支持 `@deepseek-ai/dsh-mcp-manager/server` 独立行，不修改 Web 或 headless 配置。 |
+| Claude Code | 默认 `~/.claude.json` 用户级 MCP 和 `~/.claude/skills/vlogcut/`，支持 `CLAUDE_CONFIG_DIR`。不是 Claude Desktop。 |
+
+`~` 指用户主目录。若未识别目录或已有同名服务，不要重复添加。展开「查看或复制手动配置」，仅合并 VlogCut 相关条目，不要用示例覆盖整个配置。手动配置时也要核对当前端口和实际解压路径。
+
+**检查连接**：把下面这段发给 Agent。
+
+> 请调用 VlogCut 的 vlog_list_projects。只告诉我连接模式、工作台地址和工程名称，不要改动工程。如果找不到工具，请直接说明，不要模拟结果。
+
+返回 `live-studio` 且能看见 `first-cut` 才表示连接到预期工作台。`headless` 是后台模式，不代表已连上窗口。面板显示 12 个工具只是本机自检成功，不代表外部客户端已授权或已加载。
+
+## 4. 让 Agent 做第一版，不要让它猜故事
+
+以下三段分开发，先看每一步结果。把 `first-cut` 换成实际工程名称。先用不含隐私的测试素材，不要给陌生 Agent 整个磁盘的访问权。
+
+**第一步：只看，不剪**
+
+> 用 VlogCut 检查 first-cut。先确认工程，只做初检，不改时间轴。按源时间列出画面事实、可能的解释、没看清或没听到的地方。找出重复片段和可能漏掉的短动作。没有实际观察的内容不要确认。
+
+**第二步：看粗剪预览**
+
+> 用已确认的素材做一条自然的横屏日常 Vlog，目标 20 秒，素材不足可以更短。按事情发生的过程组织，保留原声、完整动作和对白，不编故事、不加配乐、不重复凑时长。先给我可播放的预演和备选，不要应用到正式时间轴。
+
+**第三步：确认和接管**
+
+> 我已看过这版预演。先核对素材、精选、决策与时间轴版本。没有变化才应用刚才的版本；如有冲突请停止，让我重新预览。应用后告诉我每个片段来自哪里，不要自动发布。
+
+也可以自己在「AI 粗剪 → 草稿」选中方案，查看预演后点「接受预演」。两种方式选一种。选中有备选的片段后，在右侧来源面板选择「替换备选 Take」。片段变短时可点「闭合本轨此处空隙」，再核对独立音轨。最后按第 2 节保存并导出。
+
+## 5. 常见问题、恢复和升级
+
+| 现象 | 先做什么 |
+|---|---|
+| 启动失败或目录不可写 | 确认完整解压、空间足够；换到自己的可写目录。启动日志在 `%LOCALAPPDATA%\VlogCut\logs`。 |
+| 显示 headless 或工程列表不对 | 保留一个工作台，刷新 AI 接入，检查实际端口、目录和客户端配置，重启客户端后再测。不要对错误工程执行写入。 |
+| 模型只能读文字 | 可用已有文稿和技术信息；截图不能让纯文字模型获得视觉能力。能看图的模型可用概览和连续帧。 |
+| 预演已失效 | 有人改了素材、选择或时间轴。重新读取工程并生成新预演，不要强行重放旧请求。 |
+| 音量改了但听感不同 | 检查导出的响度标准化；要对比原始增益可选「保持原混音电平」。 |
+| 不再使用 AI 接入 | 退出客户端，回到「AI 接入」选原客户端，点「恢复原配置」。本次安装后由你改过的配置或 Skill 可能需要手动合并。Claude Code 只撤回本工具条目，不整份回滚账户文件。 |
+
+**从 RC1 升级**：先备份整个旧工程目录和客户端配置，将 Beta 1 解压到新目录。关闭旧程序后，复制一个工程副本到新 `projects`，验证可重开、播放、导出。RC1 的旧配置不会自动迁移；如检测到已有条目，请核对旧路径并手动合并。确认之前不要删除旧版。
+
+**隐私与反馈**：剪辑和渲染在本机执行，但外部 Agent 可能将收到的证据传给其服务商。不要在公开 Issue 中上传私人视频、配置文件、密钥或完整日志。报告时请提供版本、系统、操作步骤、预期、实际结果和脱敏截图，优先使用合成素材复现。
