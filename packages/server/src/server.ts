@@ -10,7 +10,7 @@ import { compactTimeline, look, perceive } from './agent-api.js';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
+import { agentStatus, configureAgent, probeLocal, type AgentTarget } from './agent-setup.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
@@ -77,9 +77,8 @@ export interface RenderJobState {
   error?: string;
 }
 
-export function getIntegrationInfo(port: number) {
+export function getIntegrationInfo(port: number, projectsDir = resolveDefaultProjectsDir()) {
   const repoRoot = resolveDefaultRepoRoot();
-  const projectsDir = resolveDefaultProjectsDir();
   const studioUrl = `http://127.0.0.1:${port}`;
   const packagedMcpExe =
     (process.env.VLOGCUT_MCP_BIN && fs.existsSync(process.env.VLOGCUT_MCP_BIN)
@@ -112,14 +111,11 @@ export function getIntegrationInfo(port: number) {
     },
   };
 
-  const codexBlock = `[mcp_servers.vlogcut]
-command = "${command.replace(/\\/g, '\\\\')}"
-args = [${args.map((a) => `"${a.replace(/\\/g, '\\\\')}"`).join(', ')}]
-
-[mcp_servers.vlogcut.env]
-VLOGCUT_STUDIO_URL = "${studioUrl}"
-VLOGCUT_PROJECTS_DIR = "${projectsDir.replace(/\\/g, '\\\\')}"
-VLOGCUT_AGENT_SOURCE = "codex"`;
+  const codexBlock = [
+    '[mcp_servers.vlogcut]', 'command = ' + JSON.stringify(command), 'args = ' + JSON.stringify(args), '',
+    '[mcp_servers.vlogcut.env]', 'VLOGCUT_STUDIO_URL = ' + JSON.stringify(studioUrl),
+    'VLOGCUT_PROJECTS_DIR = ' + JSON.stringify(projectsDir), 'VLOGCUT_AGENT_SOURCE = "codex"',
+  ].join('\n');
 
   return {
     studioUrl,
@@ -132,8 +128,8 @@ VLOGCUT_AGENT_SOURCE = "codex"`;
     antigravityMcpJson: JSON.stringify(antigravityMcp, null, 2),
     codexToml: codexBlock,
     setupCommand: packagedCliExe
-      ? `"${packagedCliExe}" setup-agents --apply`
-      : `node "${path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js')}" setup-agents --apply`,
+      ? `"${packagedCliExe}" setup-agents --apply --target codex`
+      : `node "${path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js')}" setup-agents --apply --target codex`,
     antigravitySkillSrc: path.join(repoRoot, 'integrations', 'antigravity', 'SKILL.md'),
     codexSkillSrc: path.join(repoRoot, 'integrations', 'codex', 'SKILL.md'),
     sharedSkillsSrc: path.join(repoRoot, 'integrations', 'shared'),
@@ -175,13 +171,13 @@ VLOGCUT_AGENT_SOURCE = "codex"`;
 }
 
 export function getAgentDiagnostics(port = 4310, projectsDirOverride?: string) {
-  const info = getIntegrationInfo(port);
-  const agyConfigPath = path.join(os.homedir(), '.gemini', 'config', 'mcp_config.json');
-  const codexTomlPath = path.join(os.homedir(), '.codex', 'config.toml');
+  const info = getIntegrationInfo(port, projectsDirOverride);
+  const codex = agentStatus(info,'codex');
+  const antigravity = agentStatus(info,'antigravity');
   const schemaSha256 = createHash('sha256').update(JSON.stringify(directorSchemas)).digest('hex');
   return {
     ok: fs.existsSync(info.mcpEntry),
-    version: '3.1.0-rc.1',
+    version: '3.1.0-rc.2',
     mcpEntry: info.mcpEntry,
     mcpExists: fs.existsSync(info.mcpEntry),
     isPackaged: info.isPackaged,
@@ -191,80 +187,19 @@ export function getAgentDiagnostics(port = 4310, projectsDirOverride?: string) {
     operationCount: operations.size,
     schemaSha256,
     knowledgeCount: loadKnowledgeBase().length,
-    antigravityConfigured: fs.existsSync(agyConfigPath) && fs.readFileSync(agyConfigPath, 'utf8').includes('vlogcut'),
-    codexConfigured: fs.existsSync(codexTomlPath) && fs.readFileSync(codexTomlPath, 'utf8').includes('vlogcut'),
+    agents: { codex, antigravity },
+    antigravityConfigured: antigravity.configured,
+    codexConfigured: codex.configured,
     sharedSkillsAvailable: fs.existsSync(info.sharedSkillsSrc),
     clientRestartNote: '更新 MCP Schema 或版本后，如旧宿主未刷新工具列表，请重启宿主进程或重连 MCP',
   };
 }
 
-function backupExistingConfig(filePath: string): string | null {
-  if (!fs.existsSync(filePath)) return null;
-  const bak = `${filePath}.bak-${Date.now()}`;
-  fs.copyFileSync(filePath, bak);
-  return bak;
-}
-
-export function applyAgentIntegration(port = 4310) {
+export function applyAgentIntegration(port: number, target: AgentTarget, action: 'install' | 'restore' = 'install') {
   const info = getIntegrationInfo(port);
-  const agyConfigPath = path.join(os.homedir(), '.gemini', 'config', 'mcp_config.json');
-  const agySkillDir = path.join(os.homedir(), '.gemini', 'config', 'skills', 'vlogcut');
-  const codexTomlPath = path.join(os.homedir(), '.codex', 'config.toml');
-  const codexSkillDir = path.join(os.homedir(), '.codex', 'skills', 'vlogcut');
-
-  fs.mkdirSync(path.dirname(agyConfigPath), { recursive: true });
-  const agyBackup = backupExistingConfig(agyConfigPath);
-  let agyCfg: { mcpServers?: Record<string, unknown> } = {};
-  if (fs.existsSync(agyConfigPath)) {
-    try {
-      agyCfg = JSON.parse(fs.readFileSync(agyConfigPath, 'utf8'));
-    } catch {
-      agyCfg = {};
-    }
-  }
-  agyCfg.mcpServers = {
-    ...(agyCfg.mcpServers ?? {}),
-    vlogcut: JSON.parse(info.antigravityMcpJson).mcpServers.vlogcut,
-  };
-  fs.writeFileSync(agyConfigPath, JSON.stringify(agyCfg, null, 2), 'utf8');
-
-  if (fs.existsSync(info.antigravitySkillSrc)) {
-    fs.mkdirSync(agySkillDir, { recursive: true });
-    fs.copyFileSync(info.antigravitySkillSrc, path.join(agySkillDir, 'SKILL.md'));
-  }
-  if (fs.existsSync(info.sharedSkillsSrc)) {
-    fs.cpSync(info.sharedSkillsSrc, path.join(agySkillDir, 'shared'), { recursive: true });
-  }
-
-  let codexApplied = false;
-  let codexBackup: string | null = null;
-  if (fs.existsSync(path.dirname(codexTomlPath))) {
-    codexBackup = backupExistingConfig(codexTomlPath);
-    const existingToml = fs.existsSync(codexTomlPath) ? fs.readFileSync(codexTomlPath, 'utf8') : '';
-    const stripped = existingToml
-      .replace(/\n?\[mcp_servers\.vlogcut(?:\.[^\]]+)?\][\s\S]*?(?=\n\[|$)/g, '')
-      .trimEnd();
-    fs.writeFileSync(codexTomlPath, `${stripped ? `${stripped}\n\n` : ''}${info.codexToml}\n`, 'utf8');
-    codexApplied = true;
-  }
-  if (fs.existsSync(info.codexSkillSrc)) {
-    fs.mkdirSync(codexSkillDir, { recursive: true });
-    fs.copyFileSync(info.codexSkillSrc, path.join(codexSkillDir, 'SKILL.md'));
-  }
-  if (fs.existsSync(info.sharedSkillsSrc)) {
-    fs.cpSync(info.sharedSkillsSrc, path.join(codexSkillDir, 'shared'), { recursive: true });
-  }
-
-  return {
-    ok: true,
-    agyConfigPath,
-    agyBackup,
-    agySkillPath: path.join(agySkillDir, 'SKILL.md'),
-    codexTomlPath: codexApplied ? codexTomlPath : null,
-    codexBackup,
-    codexSkillPath: path.join(codexSkillDir, 'SKILL.md'),
-    info,
-  };
+  const state = agentStatus(info,target);
+  if (!state.version) throw Error('配置无法解析，未修改');
+  return configureAgent(info, target, action, state.version);
 }
 
 export async function startStudioServer(options: StudioServerOptions = {}) {
@@ -397,7 +332,7 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
     res.json({
       ok: true,
       service: 'vlogcut-studio',
-      version:'3.1.0-rc.1',
+      version:'3.1.0-rc.2',
       port: actualPort,
       projectsDir: store.projectsDir,
       activeProjectId: defaultProjectId,
@@ -425,18 +360,28 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
   });
 
   app.get('/api/integration-info', (_req, res) => {
-    res.json(getIntegrationInfo(port));
+    res.json(getIntegrationInfo(actualPort, store.projectsDir));
   });
 
   app.get('/api/system/agent-diagnostics', (_req, res) => {
     res.json(getAgentDiagnostics(actualPort, store.projectsDir));
   });
 
-  app.post('/api/system/setup-agents', (_req, res) => {
+  app.post('/api/system/setup-agents', async (req, res) => {
+    if (req.headers.origin !== 'http://127.0.0.1:' + actualPort || req.headers['x-vlogcut-confirm'] !== 'studio') {
+      return res.status(403).json({error:'请通过本机 Studio 确认操作'});
+    }
+    const {action,target,version} = req.body ?? {};
+    const info = getIntegrationInfo(actualPort,store.projectsDir);
     try {
-      res.json(applyAgentIntegration(port));
+      if (action === 'probe') return res.json(await probeLocal(info));
+      if (!['codex','antigravity'].includes(target) || !['install','restore'].includes(action) || typeof version !== 'string') {
+        return res.status(400).json({error:'请选择客户端并刷新配置'});
+      }
+      return res.json(configureAgent(info,target,action,version));
     } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+      const message = err instanceof Error && !(err instanceof SyntaxError) && !('code' in err) ? err.message : '操作失败，请检查路径、权限、备份与配置格式';
+      return res.status(409).json({error:message});
     }
   });
 

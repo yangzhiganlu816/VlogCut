@@ -244,8 +244,8 @@ public sealed class MainForm : Form
             var ff = Path.Combine(rootDir, "bin", "ffmpeg.exe");
             var fp = Path.Combine(rootDir, "bin", "ffprobe.exe");
             var mcp = Path.Combine(rootDir, "bin", "vlogcut-mcp.exe");
-            if (File.Exists(ff)) psi.Environment["FFMPEG_PATH"] = ff;
-            if (File.Exists(fp)) psi.Environment["FFPROBE_PATH"] = fp;
+            if (File.Exists(ff)) psi.Environment["VLOGCUT_FFMPEG_PATH"] = ff;
+            if (File.Exists(fp)) psi.Environment["VLOGCUT_FFPROBE_PATH"] = fp;
             if (File.Exists(mcp)) psi.Environment["VLOGCUT_MCP_BIN"] = mcp;
         }
         else if (File.Exists(devCliJs))
@@ -303,11 +303,22 @@ public sealed class MainForm : Form
     {
         try
         {
-            try {
-                await MediaSetup.EnsureAsync(ResolveAppRoot(), text => { if (!_shuttingDown) _statusLabel.Text = text; }, _bootCancel.Token);
-            } catch (Exception ex) {
-                if (!_shuttingDown) ShowFailure("媒体组件准备失败：" + ex.Message + "\n请检查网络和解压目录写权限，或将 " + MediaSetup.Archive + " 放在 VlogCut.exe 旁后重试。");
-                return;
+            string? zip = null;
+            while (!_shuttingDown) {
+                try {
+                    await MediaSetup.EnsureAsync(ResolveAppRoot(), text => { if (!_shuttingDown) _statusLabel.Text = text; }, _bootCancel.Token, zip);
+                    break;
+                } catch (Exception ex) {
+                    if (_shuttingDown) return;
+                    var reply = MessageBox.Show(this, ex.Message + "\n\n是：选取离线 ZIP（" + MediaSetup.Archive + "）\n否：重试默认初始化\n取消：退出并保留下载进度", "准备媒体组件", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Information);
+                    if (reply == DialogResult.Cancel) { Close(); return; }
+                    zip = null;
+                    if (reply == DialogResult.Yes) {
+                        using var dialog = new OpenFileDialog { Filter = "FFmpeg 安装包|*.zip", Title = "选择原始 FFmpeg ZIP，不需要解压" };
+                        if (dialog.ShowDialog(this) != DialogResult.OK) { Close(); return; }
+                        zip = dialog.FileName;
+                    }
+                }
             }
             if (_shuttingDown) return;
             _statusLabel.Text = "正在启动本地剪辑引擎…";

@@ -1,130 +1,77 @@
 import React, { useEffect, useState } from 'react';
-import { Bot, Check, ClipboardCopy, Terminal, X } from 'lucide-react';
+import { Check, ClipboardCopy, RefreshCw, X } from 'lucide-react';
 import { useEditorStore } from '../store/useEditorStore';
 import type { IntegrationInfo } from '../types';
 
+type Target = 'codex' | 'antigravity';
+type Agent = {target:Target;config:string;skill:string;version:string|null;error:string|null;managed:boolean;configured:boolean;matches:boolean;detected:boolean};
+type Diagnostics = {agents:Record<Target,Agent>;projectsDir:string;mcpExists:boolean;sharedSkillsAvailable:boolean};
+type Probe = {ffmpeg:boolean;ffprobe:boolean;toolCount:number};
+const labels = {codex:'Codex', antigravity:'Antigravity'};
+const post = async (body: object) => {
+  const res = await fetch('/api/system/setup-agents', {method:'POST',headers:{'Content-Type':'application/json','X-Vlogcut-Confirm':'studio'},body:JSON.stringify(body)});
+  const data = await res.json();
+  if (!res.ok) throw Error(data.error || '请检查本地服务');
+  return data;
+};
+
 export const AiConnectModal: React.FC = () => {
-  const { showAiModal, setModal, showToast } = useEditorStore();
-  const [info, setInfo] = useState<IntegrationInfo | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [applying, setApplying] = useState(false);
-
-  const applyAll = async () => {
-    setApplying(true);
-    try {
-      const res = await fetch('/api/system/setup-agents', { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || '配置失败');
-      showToast('已自动写入 Antigravity 与 Codex MCP 配置');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '自动配置失败', 'red');
-    } finally {
-      setApplying(false);
-    }
-  };
-
-  useEffect(() => {
+  const {showAiModal, setModal, showToast} = useEditorStore();
+  const [info,setInfo] = useState<IntegrationInfo>();
+  const [diag,setDiag] = useState<Diagnostics>();
+  const [probe,setProbe] = useState<Probe>();
+  const [target,select] = useState<Target>('codex');
+  const [busy,setBusy] = useState(false);
+  const [message,setMessage] = useState('');
+  const [refresh,reload] = useState(0);
+  const [copied,setCopied] = useState(false);
+  useEffect(()=>{
     if (!showAiModal) return;
-    void fetch('/api/integration-info')
-      .then((r) => r.json())
-      .then((d) => setInfo(d as IntegrationInfo));
-  }, [showAiModal]);
-
-  if (!showAiModal) return null;
-
-  const copy = async (key: string, text: string) => {
-    await navigator.clipboard.writeText(text);
-    setCopiedKey(key);
-    showToast('已复制到剪贴板');
-    setTimeout(() => setCopiedKey(null), 1800);
+    let live=true;
+    setInfo(undefined);setDiag(undefined);setProbe(undefined);setMessage('');setCopied(false);
+    const load=async()=>{
+      try {
+        const [i,d]=await Promise.all(['/api/integration-info','/api/system/agent-diagnostics'].map(async url=>{
+          const res=await fetch(url);if(!res.ok)throw Error('读取环境失败');return res.json();
+        }));
+        if(!live)return;
+        setInfo(i);setDiag(d);
+        const check=await post({action:'probe'});
+        if(live)setProbe(check);
+      }catch(e){if(live)setMessage(e instanceof Error?e.message:'检测失败');}
+    };
+    void load();return ()=>{live=false};
+  },[showAiModal,refresh]);
+  if(!showAiModal)return null;
+  const agent=diag?.agents[target];
+  const config=target==='codex'?info?.codexToml:info?.antigravityMcpJson;
+  const close=()=>{if(!busy)setModal('ai',false)};
+  const change=async(action:'install'|'restore')=>{
+    if(!agent?.version || busy)return;
+    const question=action==='install'?'备份已有配置，为此客户端写入 MCP 与剪辑 Skill？':'恢复接入前的配置，移除本次新增且未更改的 Skill 文件？';
+    if(!window.confirm(`${labels[target]} · ${question}\n${agent.config}\n${agent.skill}`))return;
+    setBusy(true);setMessage('');
+    try{
+      const next=await post({action,target,version:agent.version});
+      setDiag(d=>d&&({...d,agents:{...d.agents,[target]:next}}));
+      setMessage(action==='install'?'配置已写入。请重启所选客户端，再请它列出 VlogCut 工程。':'已恢复接入前的配置，请重启客户端。');
+    }catch(e){setMessage(e instanceof Error?e.message:'操作失败');}finally{setBusy(false)}
   };
-
-  return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="w-full max-w-2xl bg-[var(--bg-elevated)]/95 backdrop-blur-2xl border border-white/[0.12] rounded-2xl shadow-2xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between">
-          <div className="flex items-center gap-2 text-[12px] font-semibold text-[var(--text-primary)]">
-            <Bot className="w-4 h-4 text-[var(--text-secondary)]" />
-            <span>接入 Antigravity 与 Codex</span>
-          </div>
-          <button
-            onClick={() => setModal('ai', false)}
-            className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto text-[12px]">
-          <p className="text-[var(--text-secondary)] leading-relaxed">
-            通过标准 MCP 协议连接本地桥接地址 <code className="text-[var(--text-primary)]">{info?.studioUrl}</code>。AI 执行去气口、镜头卡、字幕或调色时，时间轴将实时同步刷新。
-          </p>
-
-          {info && (
-            <>
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="font-medium text-[var(--text-primary)] flex items-center gap-1.5">
-                    <Terminal className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-                    一键自动配置
-                  </span>
-                  <div className="flex items-center gap-3">
-                    <button
-                      onClick={() => void applyAll()}
-                      disabled={applying}
-                      className="px-2.5 py-1 rounded-md bg-[var(--accent)] hover:bg-[var(--accent)] disabled:opacity-50 text-white text-[11px] font-medium cursor-pointer"
-                    >
-                      {applying ? '写入中...' : '立即一键写入本机'}
-                    </button>
-                    <button
-                      onClick={() => void copy('cmd', info.setupCommand)}
-                      className="flex items-center gap-1 text-[var(--accent)] hover:underline cursor-pointer"
-                    >
-                      {copiedKey === 'cmd' ? <Check className="w-3.5 h-3.5" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
-                      <span>复制命令</span>
-                    </button>
-                  </div>
-                </div>
-                <pre className="bg-[var(--bg-panel)] border border-white/[0.08] rounded-xl p-3 text-[11px] text-[var(--text-primary)] whitespace-pre-wrap break-all leading-relaxed">
-                  {info.setupCommand}
-                </pre>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="font-medium text-[var(--text-primary)]">Antigravity MCP 配置 (~/.gemini/config/mcp_config.json)</span>
-                  <button
-                    onClick={() => void copy('agy', info.antigravityMcpJson)}
-                    className="flex items-center gap-1 text-[var(--accent)] hover:underline cursor-pointer"
-                  >
-                    {copiedKey === 'agy' ? <Check className="w-3.5 h-3.5" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
-                    <span>复制 JSON</span>
-                  </button>
-                </div>
-                <pre className="bg-[var(--bg-panel)] border border-white/[0.08] rounded-xl p-3 text-[11px] text-[var(--text-primary)] whitespace-pre-wrap break-all leading-relaxed">
-                  {info.antigravityMcpJson}
-                </pre>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="font-medium text-[var(--text-primary)]">Codex MCP 配置 (~/.codex/config.toml)</span>
-                  <button
-                    onClick={() => void copy('codex', info.codexToml)}
-                    className="flex items-center gap-1 text-[var(--accent)] hover:underline cursor-pointer"
-                  >
-                    {copiedKey === 'codex' ? <Check className="w-3.5 h-3.5" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
-                    <span>复制 TOML</span>
-                  </button>
-                </div>
-                <pre className="bg-[var(--bg-panel)] border border-white/[0.08] rounded-xl p-3 text-[11px] text-[var(--text-primary)] whitespace-pre-wrap break-all leading-relaxed">
-                  {info.codexToml}
-                </pre>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-    </div>
-  );
+  const ready=probe?.ffmpeg && probe.ffprobe && probe.toolCount>0;
+  const btn='px-3 py-2 rounded-lg border border-white/15 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed';
+  return <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onKeyDown={e=>{if(e.key==='Escape')close()}}>
+    <section role="dialog" aria-modal="true" aria-label="AI 接入" className="w-full max-w-xl max-h-[88vh] overflow-auto bg-[var(--bg-elevated)] text-[var(--text-primary)] text-[13px] rounded-2xl shadow-2xl p-5 space-y-4">
+      <header className="flex items-center justify-between"><h2 className="text-base font-semibold">连接你的 AI 助手</h2><button aria-label="关闭" disabled={busy} onClick={close}><X size={18}/></button></header>
+      <div className="flex items-center justify-between gap-3"><div aria-live="polite">{probe ? `FFmpeg ${probe.ffmpeg?'✓':'不可用'} · FFprobe ${probe.ffprobe?'✓':'不可用'} · MCP ${probe.toolCount?probe.toolCount+' 个工具':'未响应'}` : message?'检测未完成':'正在检测本地剪辑组件…'}</div><button className={btn} disabled={busy} onClick={()=>reload(v=>v+1)}><RefreshCw size={13} className="inline"/> 重试</button></div>
+      {diag&&info&&agent&&<>
+        <p className="text-[var(--text-secondary)] break-all">{info.studioUrl} · {diag.projectsDir}<br/>这是本地自检，不代表外部客户端已连接。</p>
+        <div className="flex gap-2">{(['codex','antigravity'] as const).map(t=><button key={t} aria-pressed={t===target} disabled={busy} onClick={()=>{select(t);setMessage('');setCopied(false)}} className={`${btn} flex-1 text-left ${t===target?'border-[var(--accent)] bg-white/10':''}`}>{labels[t]}<span className="block text-xs mt-1 text-[var(--text-secondary)]">{diag.agents[t].managed?'可恢复':diag.agents[t].configured?'已有配置':diag.agents[t].detected?'发现配置目录':'未发现配置目录'}</span></button>)}</div>
+        <div className="rounded-xl bg-[var(--bg-panel)] p-3 break-all space-y-2"><p>配置文件 · {agent.config}</p><p>剪辑 Skill · {agent.skill}</p>
+        <p className="text-[var(--text-secondary)]">{agent.error || (agent.configured ? agent.matches?'已指向当前工作台。重启客户端后请用 vlog_list_projects 验证。':'已有其他 VlogCut 配置，不会直接覆盖。':agent.detected?'只修改所选客户端，已有配置会在原目录备份。':'请先安装并打开对应客户端。目录检测不能证明程序已安装。')}</p></div>
+        <details key={target}><summary className="cursor-pointer">查看或复制手动配置</summary><pre className="my-2 text-xs whitespace-pre-wrap break-all">{config}</pre><button className={btn} onClick={async()=>{try{await navigator.clipboard.writeText(config??'');setCopied(true)}catch{showToast('请手动选择复制','red')}}}>{copied?<Check size={14} className="inline"/>:<ClipboardCopy size={14} className="inline"/>} 复制配置</button></details>
+      </>}
+      {message&&<p role="status" className="break-words">{message}</p>}
+      <footer className="flex justify-end gap-2"><button className={btn} disabled={busy} onClick={close}>直接剪辑</button>{agent?.managed?<button className={btn} disabled={busy||!agent.version} onClick={()=>void change('restore')}>恢复原配置</button>:<button className={`${btn} bg-[var(--accent)] text-white`} disabled={busy||!ready||!agent?.version||!agent.detected||agent.configured||!diag?.sharedSkillsAvailable} onClick={()=>void change('install')}>接入 {labels[target]}</button>}</footer>
+    </section>
+  </div>;
 };

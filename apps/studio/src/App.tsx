@@ -22,6 +22,7 @@ export const App: React.FC = () => {
   return (
     <div className="h-screen w-screen bg-[#0A0A0C] text-[#F5F5F7] flex flex-col overflow-hidden">
       <TopBar />
+      <FirstRun />
 
       {/* 3-Column Apple Pro Workbench */}
       <div className="studio-workspace flex-1 flex min-h-0 overflow-hidden">
@@ -45,3 +46,15 @@ export const App: React.FC = () => {
 
 export default App;
 
+
+function FirstRun() {
+  const [visible, setVisible] = React.useState(() => localStorage.getItem('vc-welcome-v1') !== 'done');
+  const setModal = useEditorStore(s => s.setModal);
+  if (!visible) return null;
+  function dismiss() { localStorage.setItem('vc-welcome-v1','done'); setVisible(false); }
+  return <div className="flex items-center justify-center flex-wrap gap-3 px-3 py-2 bg-[var(--bg-elevated)] text-xs text-[var(--text-primary)]">
+    <span>先导入素材即可剪辑。需要 AI 粗剪？</span>
+    <button className="text-[var(--accent)] font-medium" onClick={()=>{dismiss();setModal('ai',true)}}>检测环境并接入</button>
+    <button className="text-[var(--text-secondary)]" onClick={dismiss}>跳过</button>
+  </div>;
+}

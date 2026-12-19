@@ -1,6 +1,6 @@
 {
   "name": "vlogcut",
-  "version": "3.1.0-rc.1",
+  "version": "3.1.0-rc.2",
   "private": true,
   "type": "module",
   "description": "OpenFilm-inspired, Jianying-style AI Vlog editor with MCP support for Antigravity and Codex",

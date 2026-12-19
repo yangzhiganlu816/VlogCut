@@ -22,7 +22,7 @@ const program = new Command();
 program
   .name('vlogcut')
   .description('VlogCut CLI — OpenFilm-inspired Jianying-style AI Vlog editor for Antigravity & Codex')
-  .version('3.1.0-rc.1');
+  .version('3.1.0-rc.2');
 
 import {writeFileSync} from 'node:fs';
 program.command('cloud-smoke <projectId>').description('使用 VLOGCUT_API_KEY，发送两轮合成样例，可能扣费').option('--confirm-paid').option('-d, --projects-dir <dir>').action(async(id,opts)=>{
@@ -131,27 +131,28 @@ program
 program
   .command('setup-agents')
   .description('Print or apply MCP & Skill configuration for Antigravity and Codex')
-  .option('--apply', 'Write VlogCut MCP entry & SKILL.md into user Antigravity and Codex config folders')
+  .option('--apply', 'Install MCP and Skill for the selected target')
+  .option('--restore', 'Restore the previous configuration if unchanged')
+  .option('--target <name>', 'codex or antigravity')
   .option('--port <port>', 'Studio bridge port', '4310')
-  .action((opts: { apply?: boolean; port: string }) => {
+  .action((opts: { apply?: boolean; restore?: boolean; target?: string; port: string }) => {
     const portNum = Number.parseInt(opts.port, 10) || 4310;
     const info = getIntegrationInfo(portNum);
 
-    if (!opts.apply) {
+    if (!opts.apply && !opts.restore) {
       console.log('=== Antigravity (~/.gemini/config/mcp_config.json) ===');
       console.log(info.antigravityMcpJson);
       console.log('\n=== Codex (~/.codex/config.toml) ===');
       console.log(info.codexToml);
-      console.log('\nRun with --apply to install skills and register MCP automatically.');
+      console.log('\nUse --apply --target codex or --apply --target antigravity.');
       return;
     }
 
-    const res = applyAgentIntegration(portNum);
-    console.log('✅ Applied VlogCut MCP & SKILL.md for Antigravity and Codex!');
-    console.log(`- Antigravity MCP: ${res.agyConfigPath}`);
-    console.log(`- Antigravity Skill: ${res.agySkillPath}`);
-    if (res.codexTomlPath) console.log(`- Codex MCP: ${res.codexTomlPath}`);
-    console.log(`- Codex Skill: ${res.codexSkillPath}`);
+    if ((opts.apply && opts.restore) || (opts.target !== 'codex' && opts.target !== 'antigravity')) {
+      throw Error('请选择 --apply 或 --restore，并指定 --target codex 或 --target antigravity');
+    }
+    const result = applyAgentIntegration(portNum, opts.target, opts.restore ? 'restore' : 'install');
+    console.log(opts.restore ? '已恢复' : '已配置，请重启客户端', result.target, result.config);
   });
 
 program

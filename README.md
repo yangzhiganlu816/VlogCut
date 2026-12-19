@@ -1,4 +1,4 @@
-# VlogCut 3.1.0-rc.1
+# VlogCut 3.1.0-rc.2
 
 用外部 Agent 看素材、比较 Take、生成可编辑粗剪，再在本机 Studio 确认、调整和导出。VlogCut 是本地剪辑工具，不附带大模型、自动转写或音乐服务。当前为 Windows x64 源码预发布候选，**MIT 许可 · Windows x64 便携预发布版**。
 
@@ -6,7 +6,7 @@
 
 **Local-first Vlog editing with MCP.** Inspect footage with a compatible external agent, compare takes, preview changes and keep an editable timeline. This is a Windows x64 source prerelease. No bundled AI service or downloadable installer is required to build from source.
 
-## Windows 用户直接下载
+## Windows 用户直接下载（下方仍为已发布 RC1）
 
 **[下载 Windows x64 便携版](https://github.com/yangzhiganlu816/VlogCut/releases/download/v3.1.0-rc.1/VlogCut-3.1.0-rc.1-Windows-x64.zip)** · [发布说明与校验值](https://github.com/yangzhiganlu816/VlogCut/releases/tag/v3.1.0-rc.1) · [离线初始化说明](WINDOWS.md)
 

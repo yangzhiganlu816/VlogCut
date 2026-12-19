@@ -1,6 +1,6 @@
 {
   "name": "@vlogcut/server",
-  "version": "3.1.0-rc.1",
+  "version": "3.1.0-rc.2",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -14,12 +14,13 @@
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@vlogcut/core": "3.1.0-rc.1",
-    "@vlogcut/media": "3.1.0-rc.1",
+    "@vlogcut/core": "3.1.0-rc.2",
+    "@vlogcut/media": "3.1.0-rc.2",
     "cors": "^2.8.5",
     "express": "^4.21.2",
     "gpt-tokenizer": "^4.1.2",
     "multer": "^2.5.0",
+    "smol-toml": "1.9.1",
     "ws": "^8.18.1",
     "zod": "^3.25.76"
   },
