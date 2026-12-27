@@ -30,7 +30,11 @@
 - **中文字幕与口播闭环**：新增 `wrapCjkSubtitle` 防孤字断行、`subtitle-pill-cn` 与 `subtitle-cinema-cn` 预设、`subtitle.import_srt` 导入与 `narration.prepare_script` 双语停顿预处理。
 - **可靠性强化**：Win32 Job Object 托管子进程防退出残留、`VLOGCUT_CACHE_DIR` / `--cache-dir` 独立缓存盘、`--no-browser` 参数、`doctor` 磁盘空间检测、预建目录就地初始化。
 
-#### 5. 桌面工作台交互体验与工程验证
+#### 5. Windows 一键安装程序与原创图标
+- 新增正式 **Windows x64 安装程序 `VlogCut-3.1.0-beta.2-Windows-x64-Setup.exe`**（基于 Inno Setup 6 构建，与绿色便携 ZIP 并存，均不含 FFmpeg 二进制）：默认当前用户目录 `%LOCALAPPDATA%\Programs\VlogCut`（免管理员权限，可自选 D/E 盘）、简体中文安装向导、开始菜单与可选桌面快捷方式、系统卸载注册项；**覆盖升级与卸载自动保留 `projects/` 工程目录**。
+- 由项目自有 `apps/studio/public/logo.svg` 生成多尺寸原创应用图标 `apps/desktop-win/vlogcut.ico` 并嵌入 `VlogCut.exe` 与安装程序。
+
+#### 6. 桌面工作台交互体验与工程验证
 - 调整大小的滑块头部改为更精确的矩形设计；浅暗色模式切换过渡更加舒缓丝滑；弹窗与右键菜单补充纯合成轻快入场动效。
 - 清理公开仓库与 `benchmarks/beta2/README.md` 中的本机路径示例；更新 `scripts/source-snapshot.mjs` 与 `scripts/build-exe.mjs` 完整纳入清单与门禁脚本。
 - 新增 `skills-coherence.test.ts` 与 `check:skills` 自动化防冲突门禁测试，覆盖相对 `baseUrl` 清单解析与 Studio `/api/system/skills/*` 全流程及 `403` 安全校验。

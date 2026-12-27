@@ -4,9 +4,9 @@
 
 本地 Windows 包包含 Node.js、FFmpeg、FFprobe、.NET、WebView2 相关文件、打包后的前后端依赖及预设。打包会收集部分 npm 声明与 FFmpeg 附件，但这不是完整的再分发材料。公开二进制之前，需逐项确认实际构建版本和对应许可、通知、对应源码或获取方式、图标及 LUT 来源，并确认发布者具有分发权。未完成前只生成内部验证包。不要把 npm 包装器的许可当成它下载的二进制许可。
 
-本次源码发布不含旧桌面 ICO。五个 master-presets 色表与本项目 packages/core/src/lut.ts 的 generateBuiltinCubeLutContent 输出逐一核对一致。
+桌面端原创图标 `apps/desktop-win/vlogcut.ico` 由本项目自带的 `apps/studio/public/logo.svg` 直接渲染生成（MIT）。五个 master-presets 色表与本项目 packages/core/src/lut.ts 的 generateBuiltinCubeLutContent 输出逐一核对一致。
 
-公开便携版与本地构建包不同：不分发 FFmpeg / FFprobe，首次按用户选择下载上游原包；其他组件声明见解压目录 licenses。详见 [Windows 说明](WINDOWS.md)。
+公开便携版与安装程序（`.exe`）均不分发 FFmpeg / FFprobe，首次按用户选择下载上游原包；其他组件声明见安装/解压目录 `licenses`。Windows 安装程序使用 Inno Setup（Inno Setup License，允许免费分发与开源再打包）构建，默认当前用户目录安装且在升级/卸载时保留 `projects/`。详见 [Windows 说明](WINDOWS.md)。
 
 ## 开源方法论与技能规范借鉴声明
 

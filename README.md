@@ -2,7 +2,7 @@
 
 **让 AI 帮你粗剪，把时间轴留给自己。**
 
-[下载 Windows x64 便携版](https://github.com/yangzhiganlu816/VlogCut/releases/download/v3.1.0-beta.2/VlogCut-3.1.0-beta.2-Windows-x64.zip) · [Windows 使用教程](WINDOWS.md) · [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/yangzhiganlu816/VlogCut/issues) · [MIT](LICENSE)
+[下载 Windows 安装程序 (.exe，推荐)](https://github.com/yangzhiganlu816/VlogCut/releases/download/v3.1.0-beta.2/VlogCut-3.1.0-beta.2-Windows-x64-Setup.exe) · [绿色便携版 (.zip)](https://github.com/yangzhiganlu816/VlogCut/releases/download/v3.1.0-beta.2/VlogCut-3.1.0-beta.2-Windows-x64.zip) · [Windows 使用教程](WINDOWS.md) · [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/yangzhiganlu816/VlogCut/issues) · [MIT](LICENSE)
 
 VlogCut 是一款**免费开源、本地优先、面向外部 AI Agent** 的 Windows 视频剪辑工作台。它不内置本地大模型，也不绑定任何云端订阅——把素材交给你自己的 Agent 观察取证、按风格库规划与排镜头，先看预演，满意再应用；想局部换镜头、改字幕、调切点时，直接在可编辑时间轴上精修，不必整片重来。
 
@@ -40,7 +40,7 @@ VlogCut 是一款**免费开源、本地优先、面向外部 AI Agent** 的 Win
 
 ## 从下载到第一条视频
 
-1. **下载并完整解压** [VlogCut Beta 2 Windows ZIP](https://github.com/yangzhiganlu816/VlogCut/releases/tag/v3.1.0-beta.2)，双击 `VlogCut.exe`。无需安装 npm、Node.js 或 .NET SDK。首次启动按引导下载约 109 MB 的 FFmpeg 8.1.1（支持断点续传或[离线 ZIP 导入](WINDOWS.md)）。
+1. **双击安装（推荐）**：下载 [VlogCut-3.1.0-beta.2-Windows-x64-Setup.exe](https://github.com/yangzhiganlu816/VlogCut/releases/download/v3.1.0-beta.2/VlogCut-3.1.0-beta.2-Windows-x64-Setup.exe) 并运行（默认安装至 `%LOCALAPPDATA%\Programs\VlogCut`，**无需管理员权限**，可自由更改至 D/E 盘；自动创建开始菜单与桌面快捷方式，覆盖升级或卸载均保留 `projects/` 工程目录；免安装用户也可下载绿色便携 `.zip` 完整解压）。无需安装 npm、Node.js 或 .NET SDK。首次启动按引导下载约 109 MB 的 FFmpeg 8.1.1（支持断点续传或[离线 ZIP 导入](WINDOWS.md)）。
 2. **先试手动剪辑**：点左上角「＋」新建工程，导入两段素材拖入时间轴，调整切点与音量，`Ctrl+S` 保存，右上角「导出」生成 MP4。
 3. **想用 AI 再连接**：退出目标客户端，打开右上角「AI 接入」，核对检测到的客户端与路径并点击接入，重启客户端即可开始对话。
 
@@ -98,7 +98,7 @@ $env:VLOGCUT_CPU_ONLY='1'
 npm.cmd test
 ```
 
-打包桌面端：`npm.cmd run build:exe`（仅在全新隔离输出目录执行，产物 `release/VlogCut-win32-x64` 仅用于本地验证）。生成公开不含 FFmpeg 的便携目录：`node scripts/portable.mjs <新目录>`；生成脱敏源码快照：`node scripts/source-snapshot.mjs <新目录>`；更新风格清单：`npm.cmd run build:skills-manifest`。
+打包桌面端：`npm.cmd run build:exe`（仅在全新隔离输出目录执行，产物 `release/VlogCut-win32-x64` 仅用于本地验证）。生成公开不含 FFmpeg 的便携目录：`node scripts/portable.mjs <新目录>`；构建 Windows 安装程序（需 Inno Setup 6）：`npm.cmd run build:installer -- --portable-dir <便携目录> --out-dir <输出目录>`；生成脱敏源码快照：`node scripts/source-snapshot.mjs <新目录>`；更新风格清单：`npm.cmd run build:skills-manifest`。
 
 ## 限制与许可
 

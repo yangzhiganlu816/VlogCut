@@ -4,20 +4,32 @@
 
 ## 1. 下载与启动
 
-1. 打开 [Beta 2 发布页](https://github.com/yangzhiganlu816/VlogCut/releases/tag/v3.1.0-beta.2)，在 Assets 里下载 `VlogCut-3.1.0-beta.2-Windows-x64.zip`。名称含 `source` 的是源码，不能直接双击运行。
-2. 推荐 Windows 11 x64。先预留至少 1 GB，素材、缓存和导出另算。右键 ZIP → **全部解压** 到自己的可写文件夹。保留 `bin`、`app`、`assets`、`integrations` 等子目录，不要单独移动 EXE。此测试版未签名；请对照发布页校验值，遵守系统安全提示。
-3. 双击 `VlogCut.exe`。首次启动会询问是否下载 FFmpeg 8.1.1（约 109 MB），选「是」后等待校验。中断后可重新打开续传；初始化完成后，手动剪辑无需联网。无需另外安装 Node.js、npm 或 .NET SDK。
-4. 看到带有「媒体素材」、预览区和时间轴的工作台，说明启动成功。如需将渲染缓存放到其他盘，可在启动命令前设置 `VLOGCUT_CACHE_DIR` 或使用 CLI `--cache-dir <目录>`。
+### 方式一：Windows 安装程序（推荐）
+
+1. 打开 [Beta 2 发布页](https://github.com/yangzhiganlu816/VlogCut/releases/tag/v3.1.0-beta.2)，在 Assets 里下载 **`VlogCut-3.1.0-beta.2-Windows-x64-Setup.exe`**。
+2. 推荐 Windows 11 x64，先预留至少 1 GB（素材、缓存和导出另算）。双击运行安装向导（**无需管理员权限**，默认安装到 `%LOCALAPPDATA%\Programs\VlogCut`，可在向导中改为 D 盘或 E 盘）。
+3. 自动创建开始菜单快捷方式与可选桌面快捷方式，并支持在 Windows「应用 / 已安装的应用」中管理；**覆盖升级或卸载都会安全保留 `projects/` 工程目录**。此测试版未签名，请对照发布页校验值并遵守系统安全提示。
+
+### 方式二：绿色便携版（免安装）
+
+1. 在发布页下载 `VlogCut-3.1.0-beta.2-Windows-x64.zip`（名称含 `source` 的是源码，不能直接双击运行）。
+2. 右键 ZIP → **全部解压** 到自己的可写文件夹。保留 `bin`、`app`、`assets`、`integrations` 等子目录，不要单独移动 EXE。
+
+### 首次启动初始化
+
+1. 从桌面快捷方式或目录内的 `VlogCut.exe` 启动。首次启动会询问是否下载 FFmpeg 8.1.1（约 109 MB），选「是」后等待校验。中断后可重新打开续传；初始化完成后，手动剪辑无需联网。无需另外安装 Node.js、npm 或 .NET SDK。
+2. 看到带有「媒体素材」、预览区和时间轴的工作台，说明启动成功。如需将渲染缓存放到其他盘，可在启动命令前设置 `VLOGCUT_CACHE_DIR` 或使用 CLI `--cache-dir <目录>`。
 
 **网络慢或离线？** 在网络可用的电脑下载 [FFmpeg 8.1.1 原始 ZIP](https://github.com/GyanD/codexffmpeg/releases/download/8.1.1/ffmpeg-8.1.1-essentials_build.zip)，不要解压，放到 `VlogCut.exe` 旁边后启动；也可拒绝在线下载，在下一步选择离线 ZIP，程序会验证 SHA-256。
 
 **可选：核对下载文件**（在下载目录打开 PowerShell）：
 
 ```powershell
+Get-FileHash .\VlogCut-3.1.0-beta.2-Windows-x64-Setup.exe -Algorithm SHA256
 Get-FileHash .\VlogCut-3.1.0-beta.2-Windows-x64.zip -Algorithm SHA256
 ```
 
-与发布页 `SHA256SUMS.txt` 中 Windows 那一行比较；若不同，请勿运行。
+与发布页 `SHA256SUMS.txt` 中对应行比较；若不同，请勿运行。
 
 ## 2. 不用 AI，先做一条小样
 
