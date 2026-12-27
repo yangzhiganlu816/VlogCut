@@ -1,0 +1,41 @@
+{
+  "schemaVersion": "beta2-fixtures-1.0",
+  "seedRule": "Deterministic per fixtureId + asset index; zero binary media stored in repo; assets synthesized into isolated runtime temp project directories via media-synth.mjs.",
+  "genres": [
+    {
+      "fixtureId": "daily_campus_vlog",
+      "genreLabel": "日常校园 Vlog",
+      "file": "daily_campus_vlog.json",
+      "hasOpenFilmScene": false,
+      "hasAuthorizedMusic": false
+    },
+    {
+      "fixtureId": "product_intro",
+      "genreLabel": "产品介绍视频",
+      "file": "product_intro.json",
+      "hasOpenFilmScene": true,
+      "hasAuthorizedMusic": false
+    },
+    {
+      "fixtureId": "travel_short",
+      "genreLabel": "旅行短片",
+      "file": "travel_short.json",
+      "hasOpenFilmScene": false,
+      "hasAuthorizedMusic": false
+    },
+    {
+      "fixtureId": "talking_head",
+      "genreLabel": "人物口播",
+      "file": "talking_head.json",
+      "hasOpenFilmScene": false,
+      "hasAuthorizedMusic": false
+    },
+    {
+      "fixtureId": "knowledge_explainer",
+      "genreLabel": "知识科普视频",
+      "file": "knowledge_explainer.json",
+      "hasOpenFilmScene": true,
+      "hasAuthorizedMusic": false
+    }
+  ]
+}

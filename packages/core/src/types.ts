@@ -2,7 +2,7 @@ export type TrackKind = 'video' | 'audio' | 'text' | 'overlay' | 'any';
 
 export type ClipType = 'video' | 'audio' | 'image' | 'scene' | 'text' | 'subtitle' | 'adjustment';
 
-export type ActorSource = 'human' | 'antigravity' | 'codex' | 'dsh' | 'claude-code' | 'cli' | 'system';
+export type ActorSource = 'human' | 'cli' | 'system' | (string & {});
 
 export type AspectRatioPreset = '16:9' | '9:16' | '1:1' | '4:3' | 'custom';
 
@@ -69,12 +69,20 @@ export interface TextStyleConfig {
   animationStyle?: 'none' | 'karaoke-pop' | 'editorial-fade';
   highlightColor?: string;
   highlightBgColor?: string;
+  /** When true, skips automatic CJK anti-orphan subtitle wrapping during ASS export. */
+  noAutoWrap?: boolean;
 }
 
 export interface ClipOverride {
   at?: string;
   text?: string;
   style?: Record<string, string>;
+  attrs?: Record<string, string | number | boolean | null>;
+  classAdd?: string[];
+  classRemove?: string[];
+  hidden?: boolean;
+  visible?: boolean;
+  transform?: string;
   fade?: [number, number];
   t?: [number, number];
 }
@@ -308,7 +316,7 @@ export interface AiActivityLogEntry {
 }
 
 export interface AiCursorState {
-  agent: 'antigravity' | 'codex' | 'dsh' | 'claude-code' | 'cli';
+  agent: string;
   time: number;
   label: string;
   updatedAt: string;
@@ -376,6 +384,12 @@ export interface ExportOptions {
   fastPreview?: boolean;
   preferProxy?: boolean;
   useBlockCache?: boolean;
+  /**
+   * Enables segment-level smart rendering for full-resolution multi-clip exports:
+   * unchanged visual blocks are cached and stream-copied (-c:v copy) while audio
+   * is mixed once across the full timeline. Defaults to true when not exporting an in/out range.
+   */
+  smartRender?: boolean;
 }
 
 export interface BatchTimelineOp {

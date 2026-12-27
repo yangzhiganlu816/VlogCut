@@ -52,7 +52,7 @@ import {
   reviseFromReview,
   submitReviewFindings,
 } from './review.js';
-import { getKnowledge, recommendKnowledge, searchKnowledge } from './knowledge.js';
+import { getKnowledge, getStyleCatalogSummary, recommendKnowledge, searchKnowledge } from './knowledge.js';
 import { assetFor, currentSource, manifest, readShots, shotFor, transcripts } from './library.js';
 import { project } from './plans.js';
 import {
@@ -89,6 +89,29 @@ import {
 import { inputCapabilities, observe, observeInput } from './observe.js';
 
 import { observationInput, submitObservation, listObservations } from './observations.js';
+import { directionShape, directBeats } from './direction.js';
+import {
+  analyzeProjectCraft,
+  analyzeProjectSoundDesign,
+  beta2Schemas,
+  directConcepts,
+  managePreferences,
+  runAestheticReview,
+  scoreBlindRubric,
+} from './beta2.js';
+import {
+  createStoryboard,
+  getStoryboard,
+  previewStoryboard,
+  updateStoryboard,
+} from './storyboard.js';
+import {
+  createEditableScene,
+  previewSceneFrame,
+  updateSceneOverrides,
+  validateSceneFile,
+} from './scenes.js';
+import { importSrtSubtitles, prepareProjectNarration } from './subtitles.js';
 let registered = false;
 
 export function registerV3Operations() {
@@ -460,6 +483,44 @@ export function registerV3Operations() {
     (v, a) => getTimelineRangeContext(v, a),
   );
 
+  op(
+    'timeline.catch_up',
+    true,
+    'Inspect human or external Studio edits since the last Agent edit, plus open annotations and locked tracks, so Agents preserve human work instead of overwriting it.',
+    { limit: z.number().int().min(1).max(100).default(30) },
+    async (v, a) => {
+      const snap = await v.store.loadProject(v.id);
+      const activities = snap.activity ?? [];
+      const isHumanOrExternal = (entry: { source: string; action: string }) =>
+        entry.source === 'human' || (entry.source === 'system' && entry.action === 'external_edit');
+      const isAgentEntry = (entry: { source: string }) =>
+        entry.source !== 'human' && entry.source !== 'system';
+
+      // ProjectStore.appendActivity 使用 unshift（最新记录在 index 0）
+      const firstAgentIndex = activities.findIndex(isAgentEntry);
+      const sinceAgentNewestFirst = firstAgentIndex >= 0 ? activities.slice(0, firstAgentIndex) : activities;
+      const humanEditsSinceLastAgent = sinceAgentNewestFirst.filter(isHumanOrExternal).slice(0, a.limit);
+      const openAnnotations = (snap.annotations ?? []).filter((ann) => ann.status === 'open');
+      const lockedTracks = snap.project.tracks
+        .filter((t) => t.locked)
+        .map((t) => ({ id: t.id, name: t.name, kind: t.kind, clipCount: t.clips.length }));
+
+      return {
+        projectId: v.id,
+        currentRevision: snap.revision,
+        hasHumanEditsSinceLastAgent: humanEditsSinceLastAgent.length > 0,
+        lastAgentActionAt: firstAgentIndex >= 0 ? activities[firstAgentIndex].timestamp : null,
+        humanEditsSinceLastAgent,
+        openAnnotations,
+        lockedTracks,
+        directive:
+          humanEditsSinceLastAgent.length > 0 || openAnnotations.length > 0
+            ? '检测到人类在 Studio 中的手动调整或未解决批注：请把人类改动视为新基准，只做局部增量修订，严禁覆盖人工修改或解锁人工锁轨。'
+            : '上次 Agent 操作后暂无额外人类修改，可基于当前 revision 安全推进。',
+      };
+    },
+  );
+
   const partialScopeShape = {
     clipId: id.optional(),
     clipIds: z.array(id).optional(),
@@ -745,7 +806,22 @@ export function registerV3Operations() {
       }),
   );
 
+  op(
+    'knowledge.direction',
+    true,
+    'Compare feasible cuts per beat from Agent observations. aim: experience / reproduce / explain / follow. diagram requires relation; compare needs two source references.',
+    directionShape,
+    directBeats,
+  );
+
   // 9. Editorial Knowledge Base (On-Demand)
+  op(
+    'knowledge.catalog',
+    true,
+    'List compact 3-tier style playbooks (L0-L3), optional dormant modules, and the 5-level conflict precedence ladder.',
+    {},
+    () => getStyleCatalogSummary(),
+  );
   op(
     'knowledge.search',
     true,
@@ -884,5 +960,224 @@ export function registerV3Operations() {
     'Propose a non-authoritative scoped preference suggestion (confirmedByHuman stays false until user confirms in Studio).',
     preferenceSuggestInputSchema.shape,
     (v, a) => suggestPreferences(v, a),
+  );
+
+  // 12. Beta 2: Creative Concepts, Storyboard, Editable OpenFilm Scenes, Craft, Sound Design, Aesthetic Review & Preferences
+  op(
+    'knowledge.concepts',
+    true,
+    'Compare >=2 substantively distinct creative concepts from confirmed source evidence; checks anti-template guardrails, preferences & rejected techniques.',
+    beta2Schemas.conceptCompareOpShape,
+    directConcepts,
+  );
+  op(
+    'storyboard.create',
+    false,
+    'Create a persistent editable storyboard before full edit (auto-simplifies simple daily vlogs).',
+    {
+      title: z.string().trim().min(1).max(120),
+      conceptId: id.optional(),
+      userGoal: z.string().trim().min(1).max(300),
+      complexity: z.enum(['simple', 'standard', 'complex']).default('standard'),
+      simplified: z.boolean().default(false),
+      autoAdvanceSimple: z.boolean().default(true),
+      explanation: z.string().trim().min(1).max(500).default(''),
+      scenes: z.array(z.record(z.unknown())).min(1).max(80),
+    },
+    (v, a) => createStoryboard(v, a),
+  );
+  op(
+    'storyboard.get',
+    true,
+    'Read the current editable storyboard document.',
+    {},
+    (v) => getStoryboard(v),
+  );
+  op(
+    'storyboard.update',
+    false,
+    'Partially patch storyboard scenes with expectedRevision concurrency guard.',
+    {
+      expectedRevision: z.string().min(1),
+      patches: z.array(z.record(z.unknown())).min(1).max(40),
+      explanation: z.string().trim().max(500).optional(),
+    },
+    (v, a) => updateStoryboard(v, a),
+  );
+  op(
+    'storyboard.preview',
+    false,
+    'Generate low-cost single-frame previews for storyboard HTML scenes without rendering full MP4.',
+    {
+      sceneIds: z.array(id).optional(),
+      maxPreviews: z.number().int().min(1).max(20).optional(),
+    },
+    (v, a) => previewStoryboard(v, a),
+  );
+  op(
+    'scene.validate',
+    true,
+    'Validate an OpenFilm HTML dynamic scene contract (viewport, window.film.frame(t), determinism warnings, editable selectors).',
+    {
+      scenePath: z.string().trim().min(1).max(240).optional(),
+      htmlContent: z.string().min(1).optional(),
+    },
+    (v, a) => validateSceneFile(v, a),
+  );
+  op(
+    'scene.create_editable',
+    false,
+    'Write an OpenFilm dynamic scene (from raw htmlContent or an official built-in template such as portrait-pip, quote-card, three-col-spotlight, timeline-stepper) and optionally mount as native <iframe> clip.',
+    {
+      scenePath: z.string().trim().min(1).max(240).optional(),
+      htmlContent: z.string().min(1).optional(),
+      template: z
+        .enum([
+          'vlog-intro',
+          'chapter-card',
+          'location-badge',
+          'kinetic-quote',
+          'ruler-progress',
+          'terminal-typer',
+          'hand-circle-callout',
+          'apple-kinetic-title',
+          'metric-counter',
+          'split-reveal-card',
+          'collage-broll',
+          'polaroid-frame',
+          'film-35mm-frame',
+          'rec-timecode-hud',
+          'xhs-editorial-title',
+          'portrait-pip',
+          'quote-card',
+          'three-col-spotlight',
+          'timeline-stepper',
+        ])
+        .optional(),
+      title: z.string().max(240).optional(),
+      subtitle: z.string().max(240).optional(),
+      accentColor: z.string().max(40).optional(),
+      width: z.number().int().min(64).max(3840).optional(),
+      height: z.number().int().min(64).max(2160).optional(),
+      imageSrc: z.string().max(500).optional(),
+      tag: z.string().max(80).optional(),
+      credit: z.string().max(160).optional(),
+      position: z.enum(['left', 'right']).optional(),
+      question: z.string().max(240).optional(),
+      items: z
+        .array(
+          z.object({
+            label: z.string().max(80),
+            title: z.string().max(120),
+            desc: z.string().max(240).optional(),
+          }),
+        )
+        .max(5)
+        .optional(),
+      collageItems: z.array(z.string().max(80)).max(8).optional(),
+      atSec: z.number().nonnegative().optional(),
+      durationSec: z.number().positive().optional(),
+      trackId: id.optional(),
+      clipName: z.string().trim().min(1).max(120).optional(),
+      overrides: z.array(z.record(z.unknown())).optional(),
+      addToTimeline: z.boolean().default(true),
+      expectedRevision: z.string().optional(),
+    },
+    (v, a) => createEditableScene(v, a as Parameters<typeof createEditableScene>[1]),
+  );
+  op(
+    'subtitle.import_srt',
+    false,
+    'Import an .srt file (or inline srtContent) onto the subtitle track with CJK anti-orphan wrapping preset (default subtitle-pill-cn).',
+    {
+      srtPath: z.string().trim().min(1).max(240).optional(),
+      srtContent: z.string().min(1).optional(),
+      stylePresetId: z.string().trim().min(1).max(80).optional(),
+      trackId: id.optional(),
+      offsetSec: z.number().optional(),
+      replaceTrack: z.boolean().optional(),
+      expectedRevision: z.string().optional(),
+    },
+    (v, a) => importSrtSubtitles(v, a),
+  );
+  op(
+    'narration.prepare_script',
+    true,
+    'Normalize Chinese/English voiceover lines for natural TTS pronunciation, clause-level breath pauses, and anti-orphan subtitle wrapping.',
+    {
+      lines: z
+        .array(
+          z.object({
+            id: z.string().max(64).optional(),
+            text: z.string().min(1).max(600),
+            gapAfterSec: z.number().min(0).max(5).optional(),
+          }),
+        )
+        .min(1)
+        .max(200),
+      maxSubtitleUnits: z.number().int().min(10).max(40).optional(),
+      defaultGapSec: z.number().min(0).max(5).optional(),
+    },
+    (_v, a) => prepareProjectNarration(a),
+  );
+  op(
+    'scene.update_overrides',
+    false,
+    'Non-destructively update JSON overrides on an existing <iframe> scene clip in film.html without altering source HTML.',
+    {
+      clipId: id,
+      overrides: z.array(z.record(z.unknown())).min(1),
+      expectedRevision: z.string().min(1),
+      replace: z.boolean().optional(),
+    },
+    (v, a) => updateSceneOverrides(v, a as Parameters<typeof updateSceneOverrides>[1]),
+  );
+  op(
+    'scene.preview_frame',
+    false,
+    'Render one deterministic preview PNG of an OpenFilm scene at timeSec with optional overrides.',
+    {
+      scenePath: z.string().trim().min(1).max(240),
+      timeSec: z.number().nonnegative(),
+      width: z.number().int().min(64).max(1920).optional(),
+      height: z.number().int().min(64).max(1080).optional(),
+      overrides: z.array(z.record(z.unknown())).optional(),
+    },
+    (v, a) => previewSceneFrame(v, a as Parameters<typeof previewSceneFrame>[1]),
+  );
+  op(
+    'craft.analyze',
+    true,
+    'Advisory shot-language & rhythm analysis (action/direction continuity, scale monotony, repeated info, J/L-cut & integrity checks).',
+    beta2Schemas.craftAnalyzeShape,
+    analyzeProjectCraft,
+  );
+  op(
+    'audio.design',
+    true,
+    'Advisory sound-design layering (dialogue/vo/ambience/foley/sfx/music), volume jumps, J/L-cut bridges, ducking envelope & loudness target.',
+    beta2Schemas.audioDesignShape,
+    analyzeProjectSoundDesign,
+  );
+  op(
+    'review.aesthetic',
+    false,
+    'Evaluate 9-dimension aesthetic review + subtraction check; blocks passing without real visual/audio evidence.',
+    beta2Schemas.aestheticReviewShape,
+    (v, a) => runAestheticReview(v, a),
+  );
+  op(
+    'review.rubric',
+    true,
+    'Compute Beta 2 8-dimension weighted score (marks agent_self_review clearly; cannot substitute for human blind review).',
+    beta2Schemas.blindRubricShape,
+    (_v, a) => scoreBlindRubric(_v, a),
+  );
+  op(
+    'preferences.manage',
+    false,
+    'View tiered preferences (explicit/inferred/single_task), delete unconfirmed suggestions, or toggle authorized learning (blocks deleting human-confirmed rules).',
+    beta2Schemas.preferencesManageShape,
+    (v, a) => managePreferences(v, a),
   );
 }

@@ -155,6 +155,19 @@ test('VC-310-B B11 MCP stdio (Live Studio): 12工具、按需发现、完整决�
       arguments: { op: 'evidence.ack', args: { projectId: 'mcp310b', acks: [{ evidenceId: evA.evidenceId, verified: true }] } },
     });
 
+    const guidance = await client.callTool({
+      name: 'vlog_read',
+      arguments: { op: 'knowledge.direction', args: {
+        projectId: 'mcp310b',
+        beats: [{ aim: 'experience', observation: '合成画面对照测试', evidenceIds: [evA.evidenceId], feasible: ['action', 'observe'] }],
+      } },
+    });
+    assert.ok(!guidance.isError, JSON.stringify(guidance.content));
+    const direction = JSON.parse((guidance.content as Array<{ text: string }>)[0].text);
+    assert.equal(direction.advisoryOnly, true);
+    assert.equal(direction.plan[0].pick, 'observe');
+    assert.equal(direction.plan[0].alternative, 'action');
+
     // 提交结构化决策 + 事件组织（evidence.ack 已推进有效 selectsRevision，先刷新最新 selectsRevision）
     const afterAckSel = await client.callTool({
       name: 'vlog_read',

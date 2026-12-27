@@ -247,6 +247,42 @@ export const TEXT_PRESETS: TextPreset[] = [
       highlightBgColor: '#FFD60A',
     },
   },
+  {
+    id: 'subtitle-pill-cn',
+    name: '中文防孤字柔黑胶囊字幕',
+    style: {
+      presetId: 'subtitle-pill-cn',
+      fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
+      fontSize: 40,
+      color: '#FFFFFF',
+      backgroundColor: 'rgba(10, 14, 24, 0.74)',
+      strokeColor: '#0B0F18',
+      strokeWidth: 2,
+      bold: true,
+      align: 'center',
+      letterSpacing: 1,
+      lineHeight: 1.32,
+      animationStyle: 'none',
+    },
+  },
+  {
+    id: 'subtitle-cinema-cn',
+    name: '电影感无框中文字幕',
+    style: {
+      presetId: 'subtitle-cinema-cn',
+      fontFamily: '"Microsoft YaHei", "PingFang SC", sans-serif',
+      fontSize: 38,
+      color: '#FAF8F4',
+      backgroundColor: 'transparent',
+      strokeColor: '#0A0C10',
+      strokeWidth: 2,
+      bold: false,
+      align: 'center',
+      letterSpacing: 1.5,
+      lineHeight: 1.34,
+      animationStyle: 'none',
+    },
+  },
 ];
 
 // Explicit subtitle presets (bottom-of-frame captions). Title/label presets stay 'title'.
@@ -257,6 +293,8 @@ const SUBTITLE_PRESET_IDS = new Set<string>([
   'xhs-magazine-sub',
   'trend-karaoke-pop',
   'trend-karaoke-pill',
+  'subtitle-pill-cn',
+  'subtitle-cinema-cn',
 ]);
 for (const preset of TEXT_PRESETS) {
   preset.category = SUBTITLE_PRESET_IDS.has(preset.id) ? 'subtitle' : 'title';
@@ -334,7 +372,17 @@ export type SceneTemplateId =
   | 'polaroid-frame'
   | 'film-35mm-frame'
   | 'rec-timecode-hud'
-  | 'xhs-editorial-title';
+  | 'xhs-editorial-title'
+  | 'portrait-pip'
+  | 'quote-card'
+  | 'three-col-spotlight'
+  | 'timeline-stepper';
+
+export interface SceneTemplateItem {
+  label: string;
+  title: string;
+  desc?: string;
+}
 
 export interface SceneTemplateOptions {
   template: SceneTemplateId;
@@ -345,6 +393,18 @@ export interface SceneTemplateOptions {
   width?: number;
   height?: number;
   collageItems?: string[];
+  /** Relative asset path or data URI for portrait-pip template. */
+  imageSrc?: string;
+  /** Optional eyebrow/tag badge text (portrait-pip, quote-card). */
+  tag?: string;
+  /** Optional small attribution/credit line (portrait-pip, quote-card). */
+  credit?: string;
+  /** Side anchor for portrait-pip ('right' default or 'left'). */
+  position?: 'left' | 'right';
+  /** Optional top question line for Q&A quote-card variant. */
+  question?: string;
+  /** Structured items for three-col-spotlight (up to 3) or timeline-stepper (2-5). */
+  items?: SceneTemplateItem[];
 }
 
 function escapeHtmlText(text: string): string {
@@ -367,25 +427,56 @@ export function generateOpenFilmSceneHtml(opts: SceneTemplateOptions): string {
   const subtitle = escapeHtmlText(opts.subtitle ?? '记录生活的每一帧');
 
   if (opts.template === 'location-badge') {
+    const isPortrait = height > width;
     return `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; }
-  .wrap { position: absolute; left: 84px; bottom: 130px; display: flex; align-items: center; gap: 18px; padding: 18px 30px; border-radius: 999px; background: rgba(13, 15, 20, 0.84); border: 2px solid ${accent}; box-shadow: 0 18px 40px rgba(0,0,0,0.45); backdrop-filter: blur(12px); }
-  .dot { width: 18px; height: 18px; border-radius: 50%; background: ${accent}; box-shadow: 0 0 18px ${accent}; }
-  .title { font-size: 38px; font-weight: 800; color: #ffffff; letter-spacing: 1px; }
-  .sub { font-size: 26px; color: ${accent}; font-weight: 600; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; color: #faf8f4; }
+  .wrap {
+    position: absolute;
+    left: ${isPortrait ? 44 : 64}px;
+    top: ${isPortrait ? 86 : 52}px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .hairline {
+    width: 1px;
+    height: 30px;
+    background: rgba(250, 248, 244, 0.72);
+    transform-origin: top;
+    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+  }
+  .copy { display: flex; flex-direction: column; gap: 3px; }
+  .title {
+    font-family: "Songti SC", "STSong", "Noto Serif SC", "Microsoft YaHei", serif;
+    font-size: 22px;
+    font-weight: 500;
+    color: #faf8f4;
+    letter-spacing: 2px;
+    line-height: 1.15;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.78), 0 1px 3px rgba(0, 0, 0, 0.85);
+  }
+  .sub {
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: rgba(246, 243, 236, 0.82);
+    text-shadow: 0 1px 10px rgba(0, 0, 0, 0.82), 0 1px 2px rgba(0, 0, 0, 0.88);
+  }
 </style>
 </head>
 <body>
   <div class="wrap" id="badge">
-    <div class="dot" id="dot"></div>
-    <div>
-      <div class="title" id="title">${title}</div>
-      <div class="sub" id="subtitle">${subtitle}</div>
+    <div class="hairline" id="dot"></div>
+    <div class="copy">
+      <div class="title" id="title" data-edit-key="title">${title}</div>
+      <div class="sub" id="subtitle" data-edit-key="subtitle">${subtitle}</div>
     </div>
   </div>
 <script>
@@ -395,14 +486,13 @@ window.film = {
   height: ${height},
   duration: ${duration},
   frame(t) {
-    const enter = easeOut(t / 0.45);
-    const exit = t > ${duration} - 0.4 ? easeOut((${duration} - t) / 0.4) : 1;
+    const enter = easeOut(t / 0.65);
+    const exit = t > ${duration} - 0.50 ? easeOut((${duration} - t) / 0.50) : 1;
     const p = Math.min(enter, exit);
     const badge = document.getElementById('badge');
     badge.style.opacity = String(p);
-    badge.style.transform = \`translateX(\${(1 - p) * -60}px) scale(\${0.92 + 0.08 * p})\`;
-    const pulse = 1 + Math.sin(t * 6) * 0.16;
-    document.getElementById('dot').style.transform = \`scale(\${pulse})\`;
+    badge.style.transform = \`translateX(\${(1 - enter) * -10}px)\`;
+    document.getElementById('dot').style.transform = \`scaleY(\${easeOut(t / 0.55)})\`;
   }
 };
 window.film.frame(0);
@@ -416,6 +506,7 @@ window.film.frame(0);
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: rgba(10, 12, 16, 0.72); font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; color: #fff; }
@@ -456,6 +547,7 @@ window.film.frame(0);
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; }
@@ -493,6 +585,7 @@ window.film.frame(0);
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; color: #fff; }
@@ -532,6 +625,7 @@ window.film.frame(0);
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: rgba(9, 11, 16, 0.78); font-family: "Cascadia Code", "Consolas", "Microsoft YaHei", monospace; color: #e2e8f0; display: flex; align-items: center; justify-content: center; }
@@ -576,6 +670,7 @@ window.film.frame(0);
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; }
@@ -614,6 +709,7 @@ window.film.frame(0);
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: radial-gradient(circle at 50% 45%, ${accent}30, #050608 72%); font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: #fff; }
@@ -650,6 +746,7 @@ window.film.frame(0);
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; display: flex; align-items: center; justify-content: center; }
@@ -692,6 +789,7 @@ window.film.frame(0);
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0c12; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; color: #fff; }
@@ -742,6 +840,7 @@ window.film.frame(0);
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif; }
@@ -809,6 +908,7 @@ window.film.frame(0);
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: "SF Mono", Consolas, monospace; }
@@ -858,6 +958,7 @@ window.film.frame(0);
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: "SF Mono", Consolas, monospace; color: #F5F5F7; }
@@ -918,6 +1019,7 @@ window.film.frame(0);
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; color: #FAF7F2; }
@@ -990,26 +1092,388 @@ window.film.frame(0);
 </html>`;
   }
 
-  // Default: vlog-intro
+  if (opts.template === 'portrait-pip') {
+    const isPortrait = height > width;
+    const side = opts.position === 'left' ? 'left' : 'right';
+    const slideSign = side === 'left' ? -1 : 1;
+    const alignRight = side === 'right';
+    const tag = opts.tag ? escapeHtmlText(opts.tag) : '';
+    const credit = opts.credit ? escapeHtmlText(opts.credit) : '';
+    const safeImg = opts.imageSrc ? escapeHtmlText(opts.imageSrc) : '';
+    const cardW = isPortrait ? 196 : 206;
+    const photoH = isPortrait ? 210 : 224;
+    const edgeOffset = isPortrait ? 44 : 58;
+    const topOffset = isPortrait ? 130 : 62;
+    const monogram = escapeHtmlText((opts.title ?? 'P').trim().slice(0, 2).toUpperCase());
+    return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; color: #faf8f4; }
+  .card {
+    position: absolute;
+    ${side}: ${edgeOffset}px;
+    top: ${topOffset}px;
+    width: ${cardW}px;
+    display: flex;
+    flex-direction: column;
+    align-items: ${alignRight ? 'flex-end' : 'flex-start'};
+    text-align: ${alignRight ? 'right' : 'left'};
+  }
+  .print {
+    width: 100%;
+    padding: 5px;
+    background: #f4f1ea;
+    border-radius: 1px;
+    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.28);
+  }
+  .frame { position: relative; width: 100%; height: ${photoH}px; background: #1e2126; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+  .frame img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; display: block; filter: contrast(1.03); }
+  .monogram { width: 76px; height: 76px; border-radius: 50%; border: 1px solid rgba(245, 242, 235, 0.55); display: flex; align-items: center; justify-content: center; font-family: Georgia, serif; font-size: 30px; color: #f5f2eb; letter-spacing: 2px; }
+  .meta { margin-top: 10px; display: flex; flex-direction: column; align-items: ${alignRight ? 'flex-end' : 'flex-start'}; gap: 3px; }
+  .tag { font-size: 10px; font-weight: 500; letter-spacing: 3px; text-transform: uppercase; color: rgba(245, 242, 235, 0.78); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.92), 0 1px 3px rgba(0, 0, 0, 0.95); }
+  .name { font-family: "Songti SC", "STSong", "Noto Serif SC", "Microsoft YaHei", serif; font-size: 21px; font-weight: 500; line-height: 1.2; letter-spacing: 1.2px; color: #faf8f4; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.90), 0 1px 3px rgba(0, 0, 0, 0.92); }
+  .role { font-size: 13px; font-weight: 400; line-height: 1.35; color: rgba(245, 242, 235, 0.88); text-shadow: 0 1px 12px rgba(0, 0, 0, 0.92), 0 1px 3px rgba(0, 0, 0, 0.95); }
+  .credit { margin-top: 1px; font-size: 10px; color: rgba(245, 242, 235, 0.68); letter-spacing: 0.3px; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.94); }
+</style>
+</head>
+<body>
+  <div class="card" id="card">
+    <div class="print">
+      <div class="frame">
+        ${safeImg ? `<img id="portrait" src="${safeImg}" alt="${title}">` : `<div class="monogram" id="monogram">${monogram}</div>`}
+      </div>
+    </div>
+    <div class="meta">
+      ${tag ? `<div class="tag" data-edit-key="tag">${tag}</div>` : ''}
+      <div class="name" id="title" data-edit-key="title">${title}</div>
+      <div class="role" id="subtitle" data-edit-key="subtitle">${subtitle}</div>
+      ${credit ? `<div class="credit" data-edit-key="credit">${credit}</div>` : ''}
+    </div>
+  </div>
+<script>
+const easeOut = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+window.film = {
+  width: ${width}, height: ${height}, duration: ${duration},
+  frame(t) {
+    const enter = easeOut(t / 0.62);
+    const exit = t > ${duration} - 0.50 ? easeOut((${duration} - t) / 0.50) : 1;
+    const p = Math.min(enter, exit);
+    const card = document.getElementById('card');
+    card.style.opacity = String(p);
+    card.style.transform = \`translateX(\${(1 - enter) * ${slideSign * 14}}px)\`;
+    const img = document.getElementById('portrait');
+    if (img) {
+      const ken = 1 + Math.min(1, Math.max(0, t / ${duration})) * 0.03;
+      img.style.transform = \`scale(\${ken})\`;
+    }
+  }
+};
+window.film.frame(0);
+</script>
+</body>
+</html>`;
+  }
+
+  if (opts.template === 'quote-card') {
+    const isPortrait = height > width;
+    const tag = opts.tag ? escapeHtmlText(opts.tag) : '';
+    const question = opts.question ? escapeHtmlText(opts.question) : '';
+    const credit = opts.credit ? escapeHtmlText(opts.credit) : '';
+    return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; color: #faf8f4; }
+  /* Asymmetric documentary sky-corner whisper: zero full-screen veil, zero centered Keynote slide */
+  .panel {
+    position: absolute;
+    left: ${isPortrait ? 48 : 82}px;
+    top: ${isPortrait ? 140 : 96}px;
+    max-width: ${isPortrait ? 620 : 640}px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+  }
+  .eyebrow { font-size: 11px; font-weight: 500; letter-spacing: 4px; color: rgba(246, 243, 236, 0.78); text-transform: uppercase; margin-bottom: 10px; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.85); }
+  .qline { font-size: 16px; font-weight: 400; color: rgba(245, 242, 235, 0.82); margin-bottom: 10px; line-height: 1.4; text-shadow: 0 1px 12px rgba(0, 0, 0, 0.88); }
+  .quote {
+    font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+    font-size: ${isPortrait ? 34 : 38}px;
+    font-weight: 500;
+    line-height: 1.42;
+    letter-spacing: 3px;
+    color: #faf8f4;
+    text-shadow: 0 3px 22px rgba(0, 0, 0, 0.82), 0 1px 4px rgba(0, 0, 0, 0.88);
+  }
+  .footer { margin-top: 14px; display: flex; align-items: center; gap: 14px; }
+  .rail { width: 28px; height: 1px; background: rgba(250, 248, 244, 0.65); transform-origin: left; }
+  .author { font-size: 15px; font-weight: 400; letter-spacing: 1.8px; color: rgba(250, 248, 244, 0.88); text-shadow: 0 2px 12px rgba(0, 0, 0, 0.88), 0 1px 3px rgba(0, 0, 0, 0.9); }
+  .credit { margin-top: 5px; padding-left: 42px; font-family: Georgia, serif; font-style: italic; font-size: 13px; letter-spacing: 0.4px; color: rgba(245, 242, 235, 0.72); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9); }
+</style>
+</head>
+<body>
+  <div class="panel" id="panel">
+    ${tag ? `<div class="eyebrow" data-edit-key="tag">${tag}</div>` : ''}
+    ${question ? `<div class="qline" id="question" data-edit-key="question">${question}</div>` : ''}
+    <div class="quote" id="title" data-edit-key="title">${title}</div>
+    <div class="footer">
+      <div class="rail" id="rail"></div>
+      <div class="author" id="subtitle" data-edit-key="subtitle">${subtitle}</div>
+    </div>
+    ${credit ? `<div class="credit" data-edit-key="credit">${credit}</div>` : ''}
+  </div>
+<script>
+const easeOut = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+window.film = {
+  width: ${width}, height: ${height}, duration: ${duration},
+  frame(t) {
+    const enter = easeOut(t / 0.78);
+    const exit = t > ${duration} - 0.55 ? easeOut((${duration} - t) / 0.55) : 1;
+    const p = Math.min(enter, exit);
+    const panel = document.getElementById('panel');
+    panel.style.opacity = String(p);
+    panel.style.transform = \`translateY(\${(1 - enter) * 10}px)\`;
+    document.getElementById('rail').style.transform = \`scaleX(\${easeOut((t - 0.12) / 0.60)})\`;
+  }
+};
+window.film.frame(0);
+</script>
+</body>
+</html>`;
+  }
+
+  if (opts.template === 'three-col-spotlight') {
+    const isPortrait = height > width;
+    const rawItems = (opts.items && opts.items.length > 0
+      ? opts.items
+      : [
+          { label: '01', title: '坡道与铃声' },
+          { label: '02', title: '海风与浪壁' },
+          { label: '03', title: '峭壁与晚霞' },
+        ]).slice(0, 3);
+    const rowsHtml = rawItems
+      .map(
+        (item, idx) => `
+      <div class="row" id="col-${idx}">
+        <span class="tick" id="tick-${idx}"></span>
+        <span class="kicker" data-edit-key="item-${idx + 1}-label">${escapeHtmlText(item.label)}</span>
+        <span class="ctitle" data-edit-key="item-${idx + 1}-title">${escapeHtmlText(item.title)}</span>
+      </div>`,
+      )
+      .join('');
+    const count = rawItems.length;
+    return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; color: #faf8f4; }
+  /* Compact upper-left documentary chapter index: zero dark veil, zero 3-column PPT grid! */
+  .scrim {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(560px 340px at 0% 0%, rgba(8, 10, 14, 0.36) 0%, rgba(8, 10, 14, 0.12) 45%, rgba(8, 10, 14, 0) 72%);
+    pointer-events: none;
+  }
+  .stage {
+    position: absolute;
+    left: ${isPortrait ? 44 : 64}px;
+    top: ${isPortrait ? 86 : 52}px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .head { display: flex; flex-direction: column; gap: 3px; margin-bottom: 4px; }
+  .sub { font-size: 10px; font-weight: 500; letter-spacing: 3.5px; color: rgba(246, 243, 236, 0.72); text-transform: uppercase; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9); }
+  .htitle { font-family: "Songti SC", "STSong", "Noto Serif SC", "Microsoft YaHei", serif; font-size: 16px; font-weight: 500; letter-spacing: 2px; color: rgba(250, 248, 244, 0.86); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9); }
+  .list { display: flex; flex-direction: column; gap: 11px; }
+  .row { display: flex; align-items: center; gap: 12px; }
+  .tick { width: 14px; height: 1px; background: rgba(250, 248, 244, 0.40); transform-origin: left; }
+  .kicker { font-size: 11px; font-weight: 500; letter-spacing: 2px; color: rgba(246, 243, 236, 0.78); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.92), 0 1px 2px rgba(0, 0, 0, 0.95); }
+  .ctitle { font-family: "Songti SC", "STSong", "Noto Serif SC", "Microsoft YaHei", serif; font-size: 21px; font-weight: 500; letter-spacing: 2px; color: #faf8f4; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.92), 0 1px 3px rgba(0, 0, 0, 0.95); }
+</style>
+</head>
+<body>
+  <div class="scrim" id="veil"></div>
+  <div class="stage" id="stage">
+    <div class="head">
+      <div class="sub" id="subtitle" data-edit-key="subtitle">${subtitle}</div>
+      <div class="htitle" id="title" data-edit-key="title">${title}</div>
+    </div>
+    <div class="list">${rowsHtml}</div>
+  </div>
+<script>
+const easeOut = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+const cardCount = ${count};
+window.film = {
+  width: ${width}, height: ${height}, duration: ${duration},
+  frame(t) {
+    const enter = easeOut(t / 0.65);
+    const exit = t > ${duration} - 0.50 ? easeOut((${duration} - t) / 0.50) : 1;
+    const alpha = Math.min(enter, exit);
+    document.getElementById('stage').style.opacity = String(alpha);
+    document.getElementById('veil').style.opacity = String(alpha);
+    const phaseDur = Math.max(0.45, (${duration} - 1.0) / Math.max(1, cardCount));
+    const activeIdx = t < ${duration} - 0.6 ? Math.min(cardCount - 1, Math.floor(Math.max(0, t - 0.4) / phaseDur)) : -1;
+    for (let i = 0; i < cardCount; i++) {
+      const el = document.getElementById('col-' + i);
+      const tick = document.getElementById('tick-' + i);
+      const cEnter = easeOut((t - 0.14 * i) / 0.50);
+      const isFocus = activeIdx === -1 || activeIdx === i;
+      el.style.opacity = String(cEnter * (isFocus ? 1 : 0.48));
+      el.style.transform = \`translateX(\${(1 - cEnter) * -8}px)\`;
+      tick.style.width = activeIdx === i ? '22px' : '10px';
+      tick.style.background = activeIdx === i ? '#faf8f4' : 'rgba(250, 248, 244, 0.42)';
+    }
+  }
+};
+window.film.frame(0);
+</script>
+</body>
+</html>`;
+  }
+
+  if (opts.template === 'timeline-stepper') {
+    const isPortrait = height > width;
+    const rawItems = (opts.items && opts.items.length > 0
+      ? opts.items
+      : [
+          { label: '08:30', title: '旧金山' },
+          { label: '13:00', title: '太平洋海岸' },
+          { label: '18:30', title: '优胜美地' },
+        ]).slice(0, 5);
+    const count = rawItems.length;
+    const nodesHtml = rawItems
+      .map(
+        (item, idx) => `
+      <div class="node" id="node-${idx}">
+        <div class="ring" id="ring-${idx}"></div>
+        <div class="ncopy">
+          <div class="ntitle" data-edit-key="step-${idx + 1}-title">${escapeHtmlText(item.title)}</div>
+          <div class="nlabel" data-edit-key="step-${idx + 1}-label">${escapeHtmlText(item.label)}</div>
+        </div>
+      </div>`,
+      )
+      .join('');
+    return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; color: #faf8f4; }
+  /* Quiet left-margin vertical route trail: zero full-width banner, zero sky blocking */
+  .scrim {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(460px 380px at 0% 10%, rgba(8, 10, 14, 0.46) 0%, rgba(8, 10, 14, 0.16) 46%, rgba(8, 10, 14, 0) 74%);
+    pointer-events: none;
+  }
+  .dock {
+    position: absolute;
+    left: ${isPortrait ? 44 : 64}px;
+    top: ${isPortrait ? 90 : 54}px;
+  }
+  .sub { font-size: 11px; font-weight: 500; letter-spacing: 3.5px; color: rgba(250, 248, 244, 0.90); text-transform: uppercase; margin-bottom: 14px; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.96), 0 1px 3px rgba(0, 0, 0, 0.98); }
+  .track { position: relative; display: flex; flex-direction: column; gap: 20px; padding-left: 22px; }
+  .rail-bg { position: absolute; left: 4px; top: 6px; bottom: 6px; width: 1px; background: rgba(250, 248, 244, 0.34); }
+  .rail-fill { position: absolute; left: 4px; top: 6px; bottom: 6px; width: 1.5px; background: #faf8f4; transform-origin: top; }
+  .node { position: relative; display: flex; align-items: flex-start; gap: 12px; }
+  .ring { position: absolute; left: -21px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: rgba(10, 12, 16, 0.75); border: 1.5px solid rgba(250, 248, 244, 0.6); }
+  .ncopy { display: flex; flex-direction: column; gap: 2px; }
+  .ntitle { font-family: "Songti SC", "STSong", "Noto Serif SC", "Microsoft YaHei", serif; font-size: 20px; font-weight: 500; color: #faf8f4; letter-spacing: 1.5px; line-height: 1.2; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.92), 0 1px 3px rgba(0, 0, 0, 0.95); }
+  .nlabel { font-size: 11px; font-weight: 500; letter-spacing: 2px; color: rgba(250, 248, 244, 0.90); text-shadow: 0 2px 12px rgba(0, 0, 0, 0.96), 0 1px 3px rgba(0, 0, 0, 0.98); }
+</style>
+</head>
+<body>
+  <div class="scrim" id="scrim"></div>
+  <div class="dock" id="dock">
+    <div class="sub" id="subtitle" data-edit-key="subtitle">${subtitle || title}</div>
+    <div class="track">
+      <div class="rail-bg"></div>
+      <div class="rail-fill" id="railFill"></div>
+      ${nodesHtml}
+    </div>
+  </div>
+<script>
+const easeOut = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+const nodeCount = ${count};
+window.film = {
+  width: ${width}, height: ${height}, duration: ${duration},
+  frame(t) {
+    const enter = easeOut(t / 0.62);
+    const exit = t > ${duration} - 0.48 ? easeOut((${duration} - t) / 0.48) : 1;
+    const p = Math.min(enter, exit);
+    const dock = document.getElementById('dock');
+    dock.style.opacity = String(p);
+    dock.style.transform = \`translateX(\${(1 - enter) * -10}px)\`;
+    document.getElementById('scrim').style.opacity = String(p);
+    const progress = Math.min(1, Math.max(0, (t - 0.30) / Math.max(0.5, ${duration} - 0.95)));
+    document.getElementById('railFill').style.transform = \`scaleY(\${progress})\`;
+    for (let i = 0; i < nodeCount; i++) {
+      const threshold = nodeCount <= 1 ? 0 : i / (nodeCount - 1);
+      const reached = progress + 0.04 >= threshold;
+      const ring = document.getElementById('ring-' + i);
+      const node = document.getElementById('node-' + i);
+      ring.style.borderColor = reached ? '#faf8f4' : 'rgba(250, 248, 244, 0.50)';
+      ring.style.background = reached ? '#faf8f4' : 'rgba(10, 12, 16, 0.70)';
+      node.style.opacity = reached ? '1' : '0.58';
+    }
+  }
+};
+window.film.frame(0);
+</script>
+</body>
+</html>`;
+  }
+
+  // Default: vlog-intro (pure airy cinema title directly over bright natural footage — zero dark screen veil)
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: 100%; height: 100%; overflow: hidden; background: radial-gradient(circle at 25% 20%, rgba(0, 224, 198, 0.28), rgba(10, 12, 18, 0.86) 65%); font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; color: #fff; }
-  .stage { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 80px; text-align: center; }
-  .eyebrow { display: inline-flex; align-items: center; gap: 10px; padding: 10px 26px; border-radius: 999px; border: 1.5px solid ${accent}; background: rgba(0, 224, 198, 0.14); color: ${accent}; font-size: 26px; font-weight: 700; letter-spacing: 3px; margin-bottom: 32px; }
-  h1 { font-size: 104px; font-weight: 900; letter-spacing: 4px; line-height: 1.1; text-shadow: 0 12px 36px rgba(0,0,0,0.55); }
-  .line { width: 420px; height: 6px; border-radius: 99px; background: rgba(255,255,255,0.16); margin-top: 38px; overflow: hidden; }
-  .fill { height: 100%; width: 100%; background: ${accent}; transform-origin: left; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; color: #faf8f4; }
+  .stage { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 60px 80px 140px; text-align: center; }
+  h1 {
+    font-family: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+    font-size: 64px;
+    font-weight: 500;
+    letter-spacing: 16px;
+    padding-left: 16px;
+    line-height: 1.2;
+    color: #faf8f4;
+    text-shadow: 0 4px 26px rgba(0, 0, 0, 0.62), 0 1px 6px rgba(0, 0, 0, 0.55);
+  }
+  .eyebrow {
+    margin-top: 14px;
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: 7px;
+    padding-left: 7px;
+    text-transform: uppercase;
+    color: rgba(250, 248, 244, 0.86);
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.72), 0 1px 3px rgba(0, 0, 0, 0.75);
+  }
 </style>
 </head>
 <body>
   <div class="stage" id="stage">
-    <div class="eyebrow" id="subtitle">${subtitle}</div>
-    <h1 id="title">${title}</h1>
-    <div class="line"><div class="fill" id="fill"></div></div>
+    <h1 id="title" data-edit-key="title">${title}</h1>
+    <div class="eyebrow" id="subtitle" data-edit-key="subtitle">${subtitle}</div>
   </div>
 <script>
 const easeOut = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
@@ -1018,14 +1482,13 @@ window.film = {
   height: ${height},
   duration: ${duration},
   frame(t) {
-    const enter = easeOut(t / 0.5);
-    const exit = t > ${duration} - 0.35 ? Math.max(0, (${duration} - t) / 0.35) : 1;
+    const enter = easeOut(t / 0.80);
+    const exit = t > ${duration} - 0.55 ? easeOut((${duration} - t) / 0.55) : 1;
     const alpha = Math.min(enter, exit);
     const stage = document.getElementById('stage');
     stage.style.opacity = String(alpha);
-    document.getElementById('title').style.transform = \`translateY(\${(1 - enter) * 40}px) scale(\${0.94 + 0.06 * enter})\`;
-    document.getElementById('subtitle').style.transform = \`translateY(\${(1 - enter) * 20}px)\`;
-    document.getElementById('fill').style.transform = \`scaleX(\${Math.min(1, Math.max(0, t / ${duration}))})\`;
+    document.getElementById('title').style.transform = \`translateY(\${(1 - enter) * 10}px)\`;
+    document.getElementById('subtitle').style.transform = \`translateY(\${(1 - enter) * 6}px)\`;
   }
 };
 window.film.frame(0);
@@ -1075,6 +1538,7 @@ export function generateCollageBrollHtml(opts: CollageBrollOptions): string {
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=${width}, height=${height}">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: ${bg}; font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; }

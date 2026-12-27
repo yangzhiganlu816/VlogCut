@@ -100,7 +100,7 @@ export const BezierCurveEditor: React.FC<BezierCurveEditorProps> = ({ easing, be
             width={PLOT_W}
             height={PLOT_H}
             fill="none"
-            stroke="rgba(255,255,255,0.08)"
+            stroke="var(--border-control)"
             strokeWidth={1}
             rx={3}
           />
@@ -111,7 +111,7 @@ export const BezierCurveEditor: React.FC<BezierCurveEditorProps> = ({ easing, be
                 y1={PAD_Y}
                 x2={toSvgX(f)}
                 y2={PAD_Y + PLOT_H}
-                stroke="rgba(255,255,255,0.04)"
+                stroke="var(--border-subtle)"
                 strokeWidth={1}
               />
               <line
@@ -119,7 +119,7 @@ export const BezierCurveEditor: React.FC<BezierCurveEditorProps> = ({ easing, be
                 y1={toSvgY(f)}
                 x2={PAD_X + PLOT_W}
                 y2={toSvgY(f)}
-                stroke="rgba(255,255,255,0.04)"
+                stroke="var(--border-subtle)"
                 strokeWidth={1}
               />
             </g>
@@ -131,7 +131,7 @@ export const BezierCurveEditor: React.FC<BezierCurveEditorProps> = ({ easing, be
             y1={p0y}
             x2={p3x}
             y2={p3y}
-            stroke="rgba(255,255,255,0.12)"
+            stroke="var(--border-control)"
             strokeDasharray="3 3"
             strokeWidth={1}
           />

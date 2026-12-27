@@ -8,11 +8,26 @@ export { revisionOf };
 const filename = /^\d{13}-[0-9a-f-]{36}\.json$/;
 const historyDir = (film: string) => path.join(path.dirname(film), '.vlogcut', 'history');
 
+const WINDOWS_RETRY_BUF = new Int32Array(new SharedArrayBuffer(4));
+
+export function renameWithRetry(src: string, dest: string, attempts = 5): void {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      fs.renameSync(src, dest);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if ((code !== 'EPERM' && code !== 'EBUSY') || i === attempts - 1) throw err;
+      Atomics.wait(WINDOWS_RETRY_BUF, 0, 0, 25 * (i + 1));
+    }
+  }
+}
+
 export function atomicWrite(file: string, contents: string) {
   const temp = `${file}.${randomUUID()}.tmp`;
   try {
     fs.writeFileSync(temp, contents, { flag: 'wx', flush: true });
-    fs.renameSync(temp, file);
+    renameWithRetry(temp, file);
   } finally {
     if (fs.existsSync(temp)) fs.unlinkSync(temp);
   }

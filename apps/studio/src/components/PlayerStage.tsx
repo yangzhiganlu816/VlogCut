@@ -257,12 +257,22 @@ export const PlayerStage: React.FC = () => {
   } = useEditorStore();
 
   const {region,toast}=useEditorStore();
+  const regionCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { regionCleanupRef.current?.(); }, []);
+  useEffect(() => {
+    if (!pinMode) setPinDraft(null);
+  }, [pinMode]);
   const selectRegion=(e:React.MouseEvent<HTMLDivElement>)=>{
     if(!e.shiftKey||e.button!==0)return;
     e.preventDefault();e.stopPropagation();
+    regionCleanupRef.current?.();
     const r=e.currentTarget.getBoundingClientRect(),unit=(n:number)=>Math.max(0,Math.min(1,n)),x=unit((e.clientX-r.left)/r.width),y=unit((e.clientY-r.top)/r.height);
     const move=(p:MouseEvent)=>{const a=unit((p.clientX-r.left)/r.width),b=unit((p.clientY-r.top)/r.height);useEditorStore.setState({region:a===x||b===y?undefined:{x:Math.min(a,x),y:Math.min(b,y),w:Math.abs(a-x),h:Math.abs(b-y),time:playhead}})};
-    window.addEventListener('mousemove',move);window.addEventListener('mouseup',p=>{move(p);window.removeEventListener('mousemove',move)},{once:true});
+    const stop=(p?:MouseEvent)=>{if(p)move(p);window.removeEventListener('mousemove',move);window.removeEventListener('mouseup',stop);window.removeEventListener('blur',onBlur);if(regionCleanupRef.current===cleanup)regionCleanupRef.current=null;};
+    const onBlur=()=>stop();
+    const cleanup=()=>stop();
+    regionCleanupRef.current=cleanup;
+    window.addEventListener('mousemove',move);window.addEventListener('mouseup',stop);window.addEventListener('blur',onBlur);
   };
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stageShellRef = useRef<HTMLDivElement | null>(null);
@@ -289,6 +299,8 @@ export const PlayerStage: React.FC = () => {
     origTop: number;
     origWidth: number;
     origHeight: number;
+    origBaseWidth: number;
+    origBaseHeight: number;
     origRotate: number;
     centerClientX: number;
     centerClientY: number;
@@ -395,7 +407,8 @@ export const PlayerStage: React.FC = () => {
         vid.muted = muted;
         vid.volume = muted ? 0 : Math.min(1, Math.max(0, clip.volume * fadeEnv));
         vid.preservesPitch = true;
-        vid.playbackRate = Math.min(4, Math.max(0.25, clip.speed * playbackRate));
+        const rawRate = clip.speed * playbackRate;
+        vid.playbackRate = Math.min(4, Math.max(0.25, rawRate));
         if (active) {
           if (!vid.seeking && Math.abs(vid.currentTime - sourceT) > (isPlaying && !clip.reverse ? 0.28 : 0.016)) {
             try {
@@ -490,6 +503,8 @@ export const PlayerStage: React.FC = () => {
       origTop: clip.keyframes?.length ? ev.baseTop : clip.transform.top,
       origWidth: ev.width,
       origHeight: ev.height,
+      origBaseWidth: clip.transform.width,
+      origBaseHeight: clip.transform.height,
       origRotate: ev.rotate,
       centerClientX,
       centerClientY,
@@ -527,8 +542,11 @@ export const PlayerStage: React.FC = () => {
       if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 2 && !drag.moved) return;
       drag.moved = true;
 
-      const dx = (e.clientX - drag.startX) / stageScale;
-      const dy = (e.clientY - drag.startY) / stageScale;
+      const rawDx = (e.clientX - drag.startX) / stageScale;
+      const rawDy = (e.clientY - drag.startY) / stageScale;
+      const rad = (-drag.origRotate * Math.PI) / 180;
+      const dx = drag.mode === 'move' ? rawDx : rawDx * Math.cos(rad) - rawDy * Math.sin(rad);
+      const dy = drag.mode === 'move' ? rawDy : rawDx * Math.sin(rad) + rawDy * Math.cos(rad);
       const next = structuredClone(curProject);
       let targetClip: Clip | undefined;
       for (const t of next.tracks) {
@@ -546,26 +564,30 @@ export const PlayerStage: React.FC = () => {
         let snapX = false;
         let snapY = false;
 
-        // Jianying Canvas Center & Edge Magnetic Snap
+        // Jianying Canvas Center & Edge Magnetic Snap (account for keyframed scale offset)
         const snapThreshold = 12;
-        const centerX = nextLeft + drag.origWidth / 2;
-        const centerY = nextTop + drag.origHeight / 2;
+        const scaleOffsetX = (drag.origBaseWidth - drag.origWidth) / 2;
+        const scaleOffsetY = (drag.origBaseHeight - drag.origHeight) / 2;
+        const visLeft = nextLeft + scaleOffsetX;
+        const visTop = nextTop + scaleOffsetY;
+        const centerX = visLeft + drag.origWidth / 2;
+        const centerY = visTop + drag.origHeight / 2;
         if (Math.abs(centerX - curProject.width / 2) <= snapThreshold) {
-          nextLeft = curProject.width / 2 - drag.origWidth / 2;
+          nextLeft = curProject.width / 2 - drag.origWidth / 2 - scaleOffsetX;
           snapX = true;
-        } else if (Math.abs(nextLeft) <= 10) {
-          nextLeft = 0;
-        } else if (Math.abs(nextLeft + drag.origWidth - curProject.width) <= 10) {
-          nextLeft = curProject.width - drag.origWidth;
+        } else if (Math.abs(visLeft) <= 10) {
+          nextLeft = -scaleOffsetX;
+        } else if (Math.abs(visLeft + drag.origWidth - curProject.width) <= 10) {
+          nextLeft = curProject.width - drag.origWidth - scaleOffsetX;
         }
 
         if (Math.abs(centerY - curProject.height / 2) <= snapThreshold) {
-          nextTop = curProject.height / 2 - drag.origHeight / 2;
+          nextTop = curProject.height / 2 - drag.origHeight / 2 - scaleOffsetY;
           snapY = true;
-        } else if (Math.abs(nextTop) <= 10) {
-          nextTop = 0;
-        } else if (Math.abs(nextTop + drag.origHeight - curProject.height) <= 10) {
-          nextTop = curProject.height - drag.origHeight;
+        } else if (Math.abs(visTop) <= 10) {
+          nextTop = -scaleOffsetY;
+        } else if (Math.abs(visTop + drag.origHeight - curProject.height) <= 10) {
+          nextTop = curProject.height - drag.origHeight - scaleOffsetY;
         }
 
         setSnapGuides({ centerX: snapX, centerY: snapY });
@@ -634,7 +656,7 @@ export const PlayerStage: React.FC = () => {
         }
       } else {
         // 8-handle resize: corners lock aspect ratio (Jianying style), edges stretch single axis
-        const ratio = Math.max(0.1, drag.origWidth / Math.max(1, drag.origHeight));
+        const ratio = Math.max(0.01, drag.origWidth / Math.max(1, drag.origHeight));
         const minSize = 36;
         let left = drag.origLeft;
         let top = drag.origTop;
@@ -673,7 +695,21 @@ export const PlayerStage: React.FC = () => {
           const curPh = useEditorStore.getState().playhead;
           const lt = Number(Math.max(0, Math.min(targetClip.duration, curPh - targetClip.at)).toFixed(3));
           const ev = evaluateClipTransformAt(targetClip, lt);
-          const nextScale = Number(Math.max(0.1, Math.min(4, width / Math.max(1, targetClip.transform.width))).toFixed(3));
+          const isVerticalEdge = drag.mode === 'n' || drag.mode === 's';
+          const scaleFactor = isVerticalEdge
+            ? height / Math.max(1, targetClip.transform.height)
+            : width / Math.max(1, targetClip.transform.width);
+          const nextScale = Number(Math.max(0.1, Math.min(4, scaleFactor)).toFixed(3));
+          const scaledW = targetClip.transform.width * nextScale;
+          const scaledH = targetClip.transform.height * nextScale;
+          const origVisLeft = drag.origLeft + (drag.origBaseWidth - drag.origWidth) / 2;
+          const origVisTop = drag.origTop + (drag.origBaseHeight - drag.origHeight) / 2;
+          const anchorRight = drag.mode.includes('w');
+          const anchorBottom = drag.mode.includes('n');
+          const newVisLeft = anchorRight ? origVisLeft + (drag.origWidth - scaledW) : origVisLeft;
+          const newVisTop = anchorBottom ? origVisTop + (drag.origHeight - scaledH) : origVisTop;
+          const kfLeft = Math.round(newVisLeft + scaledW / 2 - targetClip.transform.width / 2);
+          const kfTop = Math.round(newVisTop + scaledH / 2 - targetClip.transform.height / 2);
           const list = [...targetClip.keyframes];
           const idx = list.findIndex((k) => Math.abs(k.time - lt) <= 0.04);
           const prev = idx >= 0 ? list[idx] : undefined;
@@ -681,8 +717,8 @@ export const PlayerStage: React.FC = () => {
             id: prev?.id ?? `kf-${Date.now().toString(36)}`,
             time: lt,
             scale: nextScale,
-            left: prev?.left ?? Math.round(ev.baseLeft),
-            top: prev?.top ?? Math.round(ev.baseTop),
+            left: drag.mode === 'e' || drag.mode === 's' || drag.mode === 'se' ? (prev?.left ?? Math.round(ev.baseLeft)) : kfLeft,
+            top: drag.mode === 'e' || drag.mode === 's' || drag.mode === 'se' ? (prev?.top ?? Math.round(ev.baseTop)) : kfTop,
             rotate: prev?.rotate ?? ev.rotate,
             opacity: prev?.opacity ?? ev.opacity,
             easing: prev?.easing ?? 'ease-out',
@@ -742,7 +778,10 @@ export const PlayerStage: React.FC = () => {
       const dropY = Math.round((e.clientY - rect.top) / stageScale);
 
       if (asset.kind === 'filter-preset' && asset.filterPresetId) {
-        const hitId = selectedActiveVisual?.clip.id ?? activeLayers[activeLayers.length - 1]?.clip.id;
+        const eligible = activeLayers.filter((l) => !l.track.locked && (l.clip.type === 'video' || l.clip.type === 'image'));
+        const hitId = (selectedActiveVisual && !selectedActiveVisual.track.locked && (selectedActiveVisual.clip.type === 'video' || selectedActiveVisual.clip.type === 'image')
+          ? selectedActiveVisual.clip.id
+          : eligible[eligible.length - 1]?.clip.id);
         if (hitId) {
           await runOp({ type: 'apply_color_preset', clipId: hitId, presetId: asset.filterPresetId });
         }
@@ -750,7 +789,10 @@ export const PlayerStage: React.FC = () => {
       }
 
       if (asset.kind === 'lut-file' && asset.lutPath) {
-        const hitId = selectedActiveVisual?.clip.id ?? activeLayers[activeLayers.length - 1]?.clip.id;
+        const eligible = activeLayers.filter((l) => !l.track.locked && (l.clip.type === 'video' || l.clip.type === 'image'));
+        const hitId = (selectedActiveVisual && !selectedActiveVisual.track.locked && (selectedActiveVisual.clip.type === 'video' || selectedActiveVisual.clip.type === 'image')
+          ? selectedActiveVisual.clip.id
+          : eligible[eligible.length - 1]?.clip.id);
         if (hitId) {
           await runOp({
             type: 'apply_lut',
@@ -855,7 +897,9 @@ export const PlayerStage: React.FC = () => {
                 setStageDropHighlight(true);
               }
             }}
-            onDragLeave={() => setStageDropHighlight(false)}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setStageDropHighlight(false);
+            }}
             onDrop={(e) => void handleStageDrop(e)}
             style={{
               width: project.width * stageScale,
@@ -916,7 +960,7 @@ export const PlayerStage: React.FC = () => {
                   width: ev.width,
                   height: ev.height,
                   transform: ev.rotate ? `rotate(${ev.rotate}deg)` : undefined,
-                  opacity: isActive ? ev.opacity * fadeEnv * textFade * transitionAlpha : 0,
+                  opacity: isActive ? (isEditingThisText ? 1 : ev.opacity * fadeEnv * textFade * transitionAlpha) : 0,
                   pointerEvents: isActive ? 'auto' : 'none',
                   borderRadius: ev.borderRadius,
                   filter: filterStr,
@@ -1024,6 +1068,7 @@ export const PlayerStage: React.FC = () => {
                             }
                             onKeyDown={(e) => {
                               e.stopPropagation();
+                              if (e.nativeEvent.isComposing) return;
                               if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) {
                                 e.preventDefault();
                                 setEditingTextClipId(null);
@@ -1035,8 +1080,11 @@ export const PlayerStage: React.FC = () => {
                               height: '100%',
                               background: 'rgba(10,10,12,0.72)',
                               color: clip.text.color,
+                              fontFamily: clip.text.fontFamily,
                               fontSize: clip.text.fontSize,
                               fontWeight: clip.text.bold ? 800 : 400,
+                              fontStyle: clip.text.italic ? 'italic' : 'normal',
+                              letterSpacing: clip.text.letterSpacing ? `${clip.text.letterSpacing}px` : undefined,
                               textAlign: clip.text.align ?? 'center',
                               border: '1px solid var(--frame)',
                               borderRadius: '12px',
@@ -1088,7 +1136,11 @@ export const PlayerStage: React.FC = () => {
                               }}
                             >
                               {isKaraoke ? (
-                                <div className="inline-flex flex-wrap items-center justify-center gap-y-1">
+                                <div
+                                  className={`inline-flex flex-wrap items-center gap-y-1 ${
+                                    txt.align === 'left' ? 'justify-start' : txt.align === 'right' ? 'justify-end' : 'justify-center'
+                                  }`}
+                                >
                                   {tokens.map((tok, tokIdx) => {
                                     const active = tokIdx === activeIdx;
                                     const passed = tokIdx < activeIdx;
@@ -1146,14 +1198,14 @@ export const PlayerStage: React.FC = () => {
                     )}
                     {isActive &&
                       (clip.type === 'video' || clip.type === 'image' || clip.type === 'scene') &&
-                      (clip.filter?.vignette ?? 0) > 0.01 && (
+                      (grade?.vignette ?? 0) > 0.01 && (
                         <div
                           aria-hidden="true"
                           className="absolute inset-0 pointer-events-none"
                           style={{
                             background: `radial-gradient(ellipse at center, rgba(0,0,0,0) 42%, rgba(0,0,0,${Math.min(
                               0.78,
-                              0.18 + clip.filter.vignette! * 0.6
+                              0.18 + (grade.vignette ?? 0) * 0.6
                             ).toFixed(2)}) 100%)`,
                           }}
                         />
@@ -1207,7 +1259,7 @@ export const PlayerStage: React.FC = () => {
                           startTransformDrag(e, selectedActiveVisual.clip, 'rotate', false)
                         }
                         title="拖拽旋转角度（自动吸附 0° / 90°）"
-                        className="w-4 h-4 rounded-full bg-white border-[1.5px] border-[var(--accent)] flex items-center justify-center text-[var(--accent)] shadow cursor-grab active:cursor-grabbing pointer-events-auto"
+                        className="w-4 h-4 rounded-full bg-white border-[1.5px] border-black/35 flex items-center justify-center text-[#111] shadow-[0_1px_4px_rgba(0,0,0,0.45)] cursor-grab active:cursor-grabbing pointer-events-auto"
                       >
                         <RotateCw className="w-2.5 h-2.5" />
                       </div>
@@ -1265,7 +1317,7 @@ export const PlayerStage: React.FC = () => {
                     if (el) audioRefs.current.set(clip.id, el);
                     else audioRefs.current.delete(clip.id);
                   }}
-                  src={projectFileUrl(activeProjectId!, clip.src!)}
+                  src={projectFileUrl(activeProjectId!, clip.src!, mediaFiles.find((m) => m.relativePath === clip.src)?.modifiedAtMs)}
                   preload="auto"
                 />
               ))}
@@ -1292,8 +1344,12 @@ export const PlayerStage: React.FC = () => {
               <form
                 onSubmit={submitPin}
                 onMouseDown={(e) => e.stopPropagation()}
-                style={{ left: `${pinDraft.x * 100}%`, top: `${pinDraft.y * 100}%` }}
-                className="absolute -translate-x-1/2 mt-2 z-40 w-64 bg-[var(--bg-elevated)]/95 backdrop-blur-xl border border-white/[0.14] rounded-xl p-3 shadow-2xl"
+                style={{
+                  left: `clamp(136px, ${pinDraft.x * 100}%, calc(100% - 136px))`,
+                  top: pinDraft.y > 0.65 ? undefined : `${Math.min(82, pinDraft.y * 100)}%`,
+                  bottom: pinDraft.y > 0.65 ? `${Math.min(82, (1 - pinDraft.y) * 100)}%` : undefined,
+                }}
+                className="absolute -translate-x-1/2 mt-2 z-40 w-64 max-w-[92%] bg-[var(--bg-elevated)]/95 backdrop-blur-xl border border-white/[0.14] rounded-xl p-3 shadow-2xl"
               >
                 <div className="text-[11px] font-medium text-[var(--text-primary)] mb-1.5">
                   添加画面批注 ({playhead.toFixed(2)}s)
@@ -1302,6 +1358,14 @@ export const PlayerStage: React.FC = () => {
                   autoFocus
                   value={pinNote}
                   onChange={(e) => setPinNote(e.target.value)}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setPinDraft(null);
+                      setPinMode(false);
+                    }
+                  }}
                   placeholder="描述希望 AI 修改的内容..."
                   className="w-full bg-[var(--bg-panel)] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-[12px] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                 />
@@ -1330,7 +1394,7 @@ export const PlayerStage: React.FC = () => {
       </div>
 
       {/* Transport Bar */}
-      <div data-toast={toast?.message||undefined} className="transport h-11 bg-[var(--bg-panel)] border-t border-white/[0.08] px-4 flex items-center justify-between shrink-0">
+      <div data-toast={toast?.message||undefined} data-toast-tone={toast?.accent||undefined} className="transport h-11 bg-[var(--bg-panel)] border-t border-white/[0.08] px-4 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2 tabular-nums text-[12px]">
           <span className="text-[var(--text-primary)] font-medium">{formatTimecode(playhead, fps)}</span>
           <span className="text-[var(--text-muted)]">/</span>
@@ -1353,6 +1417,7 @@ export const PlayerStage: React.FC = () => {
               setPlayhead(0);
             }}
             title="回到片头 (Home)"
+            aria-label="回到片头"
             className="p-1.5 rounded-lg hover:bg-white/[0.07] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150 cursor-pointer"
           >
             <SkipBack className="w-3.5 h-3.5" />
@@ -1360,6 +1425,7 @@ export const PlayerStage: React.FC = () => {
           <button
             onClick={() => setPlayhead(Math.max(0, playhead - 1 / fps))}
             title="上一帧 (←，按住 Shift 快退 1s)"
+            aria-label="上一帧"
             className="p-1.5 rounded-lg hover:bg-white/[0.07] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150 cursor-pointer"
           >
             <StepBack className="w-3.5 h-3.5" />
@@ -1367,16 +1433,19 @@ export const PlayerStage: React.FC = () => {
           <button
             onClick={() => {
               setPlaybackRate(1);
+              if (!isPlaying && playhead >= totalDuration - 0.01) setPlayhead(0);
               setIsPlaying(!isPlaying);
             }}
             title="播放 / 暂停 (Space / K，按 L 倍速穿梭)"
-            className="w-7 h-7 mx-1 rounded-full bg-[var(--bg-elevated)] hover:bg-white text-[var(--text-secondary)] flex items-center justify-center transition-colors duration-150 cursor-pointer"
+            aria-label={isPlaying ? '暂停' : '播放'}
+            className="w-7 h-7 mx-1 rounded-full bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] flex items-center justify-center transition-colors duration-150 cursor-pointer"
           >
             {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 ml-0.5" />}
           </button>
           <button
             onClick={() => setPlayhead(Math.min(totalDuration, playhead + 1 / fps))}
             title="下一帧 (→，按住 Shift 快进 1s)"
+            aria-label="下一帧"
             className="p-1.5 rounded-lg hover:bg-white/[0.07] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150 cursor-pointer"
           >
             <StepForward className="w-3.5 h-3.5" />
@@ -1387,6 +1456,7 @@ export const PlayerStage: React.FC = () => {
               setPlayhead(totalDuration);
             }}
             title="跳到片尾 (End)"
+            aria-label="跳到片尾"
             className="p-1.5 rounded-lg hover:bg-white/[0.07] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150 cursor-pointer"
           >
             <SkipForward className="w-3.5 h-3.5" />
@@ -1401,8 +1471,10 @@ export const PlayerStage: React.FC = () => {
             if (videoMedia.length === 0) return null;
             return (
               <button
+                disabled={generatingCount > 0}
                 onClick={() => {
-                  if (readyCount === 0 && generatingCount === 0) {
+                  if (generatingCount > 0) return;
+                  if (readyCount === 0) {
                     setProxyPreviewEnabled(true);
                     void generateProxies(false);
                   } else {

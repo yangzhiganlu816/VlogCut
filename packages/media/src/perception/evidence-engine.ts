@@ -138,11 +138,29 @@ export async function generateFrameSequenceSheet(filePath: string, opts: FrameSe
         'drawtext=' + font + ":text='%{pts\\:hms}':x=8:y=h-24:fontsize=14:fontcolor=white:box=1:boxcolor=black@0.65",
         'tile=' + cols + 'x' + rows + ':nb_frames=' + maxFrames,
       ].join(',');
-      const { stderr } = await runMedia(getFfmpegPath(), [
-        '-nostdin', '-hide_banner', '-v', 'info', '-copyts', '-start_at_zero',
-        '-ss', String(startSec), '-t', span.toFixed(9), '-i', path.resolve(filePath),
-        '-map', '0:v:0', '-vf', filter, '-frames:v', '1', '-q:v', '2', tmp,
-      ]);
+      let stderr = '';
+      try {
+        ({ stderr } = await runMedia(getFfmpegPath(), [
+          '-nostdin', '-hide_banner', '-v', 'info', '-copyts', '-start_at_zero',
+          '-ss', String(startSec), '-t', span.toFixed(9), '-i', path.resolve(filePath),
+          '-map', '0:v:0', '-vf', filter, '-frames:v', '1', '-q:v', '2', tmp,
+        ]));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        // FFmpeg 8.1+/9.1 still attempts to open the mjpeg encoder when select emits 0 frames
+        // (config out time_base: 0/0 -> -22 Invalid argument + "Nothing was written").
+        // Classify only that unambiguous empty-selection signature; rethrow real encoder failures.
+        const isZeroFilteredFrames =
+          /Parsed_showinfo/i.test(msg) &&
+          /No filtered frames for output stream/i.test(msg) &&
+          /Nothing was written into output file/i.test(msg) &&
+          /\bframe=\s*0\b/.test(msg) &&
+          !/No such file|Invalid data|Permission denied/i.test(msg);
+        if (isZeroFilteredFrames) {
+          throw Error('抽帧网格未产生任何实际帧，不能建立采样点');
+        }
+        throw err;
+      }
       const timeBase = /Parsed_showinfo[^\r\n]*config in time_base:\s*(\d+)\/(\d+)/.exec(stderr);
       if (!timeBase) throw Error('抽帧网格未产生任何实际帧，不能建立采样点');
       const msPerTick = 1000 * Number(timeBase[1]) / Number(timeBase[2]);

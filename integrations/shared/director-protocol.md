@@ -9,7 +9,20 @@
 5. **编排**：结合 `shots.related`、`sequence.suggest`、`audio.summary` 和按需读取的 `knowledge.recommend`，调用 `story.create` 或 `director.submit(action="submit_plan")` 生成带 `intent` 的可编辑草稿（允许静态镜头、硬切与自然留白；无用户配乐时严禁合成或擅自添加 BGM）。
 5. **试看与审片返工**：调用 `review.prepare` 生成 480p 试看与缩略总览，通过 `review.contact_sheet`、`review.inspect_cut`、`review.inspect_frame`、`review.inspect_audio` 检查真实结果；用 `review.submit` 提交问题并用 `review.revise` 仅局部返工受影响区间。
 6. **应用与成片质检**：审片通过后通过 `roughcut.preview` + `roughcut.apply(expectedRevision, previewId)` 应用时间轴，导出成片后调用 `qa.inspect({ projectId, output })` 验证解码与多点原帧，最后 `director.finish`。
-7. **局部返工**：用户提出局部修改（如“把 00:32–00:48 剪紧凑”）时，先读 `timeline.range`，再用 `edit.*`（`LOCK_DURATION` 或 `RIPPLE`）局部修改，不得重新生成整条工程。
+7. **局部返工与人机接力同步（Catch-up）**：继续已有工程或用户提出局部修改（如“把 00:32–00:48 剪紧凑”）前，先调用 `timeline.catch_up` 检查用户最近在 Studio 中的手动调整、开放批注与锁轨，再读 `timeline.range`，用 `edit.*`（`LOCK_DURATION` 或 `RIPPLE`）增量修改，不得覆盖人类修改或重新生成整条工程。
+
+### 本地三层风格知识库与五级防冲突协议
+
+VlogCut 内置纯本地三层合并知识库（出厂只读兜底 `assets/editorial-knowledge/` → 官方校验更新包 `official/` → 用户自定义风格 `custom/`，离线满血可用，永不静默联网），所有外部 Agent 必须遵循 **五级唯一裁决金字塔**：
+`L1 本次用户明确要求 > L2 本地已确认偏好（preferences.get） > L3 当前唯一主风格卡（styles/*） > L4 通用剪辑工艺卡 > L5 休眠可选模块（modules/*）`。
+
+- **12 套本地风格卡按需路由**（看真帧后经 `knowledge.catalog` / `knowledge.recommend` / `knowledge.get` 仅读命中的 1 套；混搭须按时间段隔离，严禁同镜冲突）：
+  - `L0` 零文字：`styles/ambient-landscape-immersion`、`styles/study-work-companion`、`styles/city-night-walk`
+  - `L1` 极简无框：`styles/authentic-campus-daily`、`styles/solo-cozy-slowlife`、`styles/food-street-warmth`、`styles/outdoor-hiking-field`、`styles/friends-gathering-candid`、`styles/event-live-energy`
+  - `L2` 纪录片克制落款（叠层 `<= 15%`、默认 `subtitle-pill-cn`）：`styles/travel-documentary-cinematic`、`styles/portrait-biography-essay`
+  - `L3` 克制结构化信息流：`styles/knowledge-explainer-clean`（长片先做第 1 章 Anchor 验收）
+- **4 个休眠按需模块（平时不加载）**：`modules/reference-style-learner`（参考片只学语法不抄内容）、`modules/visual-continuity-bible`（混合媒介画风锚点）、`modules/supplemental-broll-prompting`（缺料补图三层提示词，纯实拍禁触）、`modules/openfilm-motion-dictionary`（OpenFilm 动态视觉词典与双默认坑）。
+- **确定性风格门禁**：调用 `review.aesthetic` 时传入 `styleId`，服务端会按所选风格的 `overlayLevel`、`bannedFilters`、反 PPT 彩框与 H.264 径向防色带规则给出带 `Fix:` 的确定性校验结论。
 
 ### C2A：先观察再取舍
 
@@ -23,3 +36,14 @@
 ### 记录与复查（RC）
 
 实际查看后，先对对应 evidenceId 做 evidence.ack，再刷新 inspect.report。用 observations.submit 传 shotId、evidenceId、expectedLibraryRevision、modality、startMs、observed；视频片段或音频另传 endMs，离散帧只传采样点。inference、suggestions、unknowns 是字符串数组，use 可为 keep、reserve、omit、undecided。observations.list 按 shotId 读取当前有效记录，STALE 行不再作为依据。取舍只是建议，不会改动时间轴或人工选择；重新确认后需要重新判断。语义以真实观察为准，不从技术分值推断人物身份、情绪或动机。
+
+### Beta 2 创作增强闭环（按需发现，保持 12 顶层工具 ≤ 2200 tokens）
+
+无需用户编写专业风格提示词，完整创作任务在取证后按以下闭环推进（只看片、整理精选或指定局部修改不扩权）：
+
+1. **按需加载创作知识（B2-01）**：按题材/意图调用 `knowledge.recommend` / `knowledge.search` / `knowledge.get`（含 `creators/`、`visual/`、`sound/`、`openfilm/` 指南），留意每篇文档的 `evidenceLevel` 与反例，绝不把全部知识一次塞进提示词，绝不编造未观看的时间码。
+2. **多方案审美决策（B2-02）**：调用 `knowledge.concepts`（配合 `knowledge.direction`）提交至少 2 个在叙事/节奏/声音/图形策略上有实质区别的方案（非仅换色），自动检查反模板护栏（禁止默认绿科技风、渐变、卡片堆砌、PPT 动画、机械贴纸）与用户明确偏好/拒绝手法。
+3. **可编辑 Storyboard（B2-04）**：调用 `storyboard.create` 建立含时间范围、素材、画面、叙事目的、镜头运动、声音设计、旁白字幕、动效要求和选择依据的分镜；简单日常视频自动 `simplified: true` 简化流程，不强制逐步确认。用 `storyboard.preview` 生成低成本单帧预览，用 `storyboard.update` 局部修订。
+4. **OpenFilm 原生动态场景（B2-03）**：实拍视频继续走 FFmpeg/NVENC/CPU 轨道；仅在需要解释抽象关系/信息图/标题时用 `scene.validate` 与 `scene.create_editable` 编写含 `window.film.frame(t)` 的 HTML/Canvas/SVG/WebGL 场景并作为 `<iframe src="...">` 挂载，用 `scene.update_overrides` 非破坏性修改 `overrides`，用 `scene.preview_frame` 抽单帧预览（禁止默认提前拍平为 MP4）。
+5. **镜头语言与声音设计（B2-05 / B2-06）**：调用 `craft.analyze` 检查动作/方向连续性、景别单调、重复信息、J/L-Cut 机会及动作/对白保护；调用 `audio.design` 检查六层声音、音量突变、环境声音桥与建议避让关键帧。无授权配乐时保留原声，不合成 BGM，不把机械 TTS 当作默认高质量交付。
+6. **审美审片与局部返工（B2-07 / B2-08）**：试看预演后调用 `review.aesthetic` 执行 9 维审美检查与减法对照（无真实视觉/音频证据严禁标 pass，技术解码通过≠审美合格）；按 `issuesToRework` 局部返工后复审。偏好通过 `preferences.manage` 区分明确偏好/历史推断/单次任务，拒绝擅自删除人工确认规则或跨项目读取未授权素材。`review.rubric` 仅计算加权分，`agent_self_review` 不可替代真人盲评。

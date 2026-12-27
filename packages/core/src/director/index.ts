@@ -8,3 +8,7 @@ export * from './shot-graph.js';
 export * from './continuity.js';
 export * from './match-cut.js';
 export * from './sequence-solver.js';
+export * from './aesthetic-director.js';
+export * from './storyboard.js';
+export * from './editorial-craft.js';
+export * from './aesthetic-review.js';

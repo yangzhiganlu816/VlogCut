@@ -97,13 +97,19 @@ export const AssetPanel: React.FC = () => {
   } = useEditorStore();
 
   const [query,setQuery]=useState('');
-  const [compact,setCompact]=useState(()=>localStorage.getItem('vc_media_layout')==='list');
+  const [compact,setCompact]=useState(()=>{try{return localStorage.getItem('vc_media_layout')==='list'}catch{return false}});
+  const [importDragOver, setImportDragOver] = useState(false);
   useEffect(()=>setQuery(''),[activeLeftTab,project?.id]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lutInputRef = useRef<HTMLInputElement | null>(null);
+  const deleteTimersRef = useRef<Map<string, number>>(new Map());
+  useEffect(() => () => {
+    for (const t of deleteTimersRef.current.values()) window.clearTimeout(t);
+    deleteTimersRef.current.clear();
+  }, []);
   const [sceneTitle, setSceneTitle] = useState('DAY 01 · 周末漫步');
   const [sceneSub, setSceneSub] = useState('SHANGHAI VLOG');
-  const [customText, setCustomText] = useState('输入字幕内容');
+  const [customText, setCustomText] = useState('');
   const [cardCat, setCardCat] = useState<string>('全部');
   const [expandedCardId, setExpandedCardId] = useState<string | null>(null);
   const [deletingAnnIds, setDeletingAnnIds] = useState<Set<string>>(() => new Set());
@@ -111,6 +117,10 @@ export const AssetPanel: React.FC = () => {
   const [dragShotId, setDragShotId] = useState<string | null>(null);
   const [selectedGenreId, setSelectedGenreId] = useState<string>('travel-cinematic');
   const [selectedDurationTier, setSelectedDurationTier] = useState<'short' | 'medium' | 'long'>('medium');
+
+  useEffect(() => {
+    setShotbookOrder(shotbook.map((s) => s.id));
+  }, [project?.id]);
 
   useEffect(() => {
     setShotbookOrder((prev) => {
@@ -138,19 +148,24 @@ export const AssetPanel: React.FC = () => {
 
   const handleCurvedDeleteAnnotation = (id: string) => {
     if (deletingAnnIds.has(id)) return;
+    const ownerProjectId = project?.id;
     setDeletingAnnIds((prev) => {
       const next = new Set(prev);
       next.add(id);
       return next;
     });
-    window.setTimeout(() => {
-      void deleteAnnotation(id);
+    const timer = window.setTimeout(() => {
+      deleteTimersRef.current.delete(id);
+      if (useEditorStore.getState().activeProjectId === ownerProjectId) {
+        void deleteAnnotation(id);
+      }
       setDeletingAnnIds((prev) => {
         const next = new Set(prev);
         next.delete(id);
         return next;
       });
     }, 260);
+    deleteTimersRef.current.set(id, timer);
   };
 
   const handleAddMediaToTimeline = (m: (typeof mediaFiles)[number]) => {
@@ -185,8 +200,12 @@ export const AssetPanel: React.FC = () => {
         : '- 需要查找未上轨的镜头时再调用 vlog_list_media。',
       `- 帮我：1) 匹配合适 Vlog 题材与时长模板；2) 口播去气口；3) 补齐字幕、镜头卡与调色；4) 检查并导出。`,
     ].join('\n');
-    await navigator.clipboard.writeText(prompt);
-    showToast('已复制 AI 剪辑上下文 Prompt');
+    try {
+      await navigator.clipboard.writeText(prompt);
+      showToast('已复制 AI 剪辑上下文 Prompt');
+    } catch {
+      showToast('复制失败，请检查剪贴板权限', 'red');
+    }
   };
 
   const videoAndImages = mediaFiles.filter((m) => m.kind === 'video' || m.kind === 'image');
@@ -216,7 +235,7 @@ export const AssetPanel: React.FC = () => {
               {tab.icon}
               <span>{tab.label}</span>
               {hasOpenPins && (
-                <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--bg-elevated)]" />
+                <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[var(--warn)]" />
               )}
             </button>
           );
@@ -277,8 +296,10 @@ export const AssetPanel: React.FC = () => {
                   })}
                 </div>
                 <div className="text-[11px] text-[var(--text-secondary)] leading-snug">
-                  {vlogDurations.find((d) => d.id === selectedDurationTier)?.rangeLabel} ·{' '}
-                  {vlogDurations.find((d) => d.id === selectedDurationTier)?.strategySummary}
+                  {(() => {
+                    const tier = vlogDurations.find((d) => d.id === selectedDurationTier);
+                    return tier ? `${tier.rangeLabel} · ${tier.strategySummary}` : '';
+                  })()}
                 </div>
               </div>
 
@@ -352,12 +373,24 @@ export const AssetPanel: React.FC = () => {
 
             <button
               onClick={() => fileInputRef.current?.click()}
+              onDragEnter={(e) => {
+                e.preventDefault();
+                setImportDragOver(true);
+              }}
               onDragOver={(e) => e.preventDefault()}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setImportDragOver(false);
+              }}
               onDrop={(e) => {
                 e.preventDefault();
+                setImportDragOver(false);
                 if (e.dataTransfer.files.length > 0) void uploadFiles(e.dataTransfer.files);
               }}
-              className="import-media border border-dashed border-white/[0.14] hover:border-white/[0.3] rounded-xl py-4 px-3 flex flex-col items-center gap-1 bg-[var(--bg-panel)]/70 hover:bg-[var(--bg-panel)] transition-colors duration-150 cursor-pointer"
+              className={`import-media border border-dashed rounded-xl py-4 px-3 flex flex-col items-center gap-1 transition-colors duration-150 cursor-pointer ${
+                importDragOver
+                  ? 'border-[var(--accent)] bg-[var(--soft-accent)]'
+                  : 'border-white/[0.14] hover:border-white/[0.3] bg-[var(--bg-panel)]/70 hover:bg-[var(--bg-panel)]'
+              }`}
             >
               <Upload className="w-4 h-4 text-[var(--text-secondary)]" />
               <span className="text-[12px] text-[var(--text-primary)] font-medium">导入素材</span>
@@ -365,9 +398,9 @@ export const AssetPanel: React.FC = () => {
             </button>
 
             <div className="library-actions">
-              <label><Search size={14}/><input aria-label="搜索素材" placeholder={`搜索 ${library.length} 个素材`} value={query} onChange={e=>setQuery(e.target.value)}/>
+              <label><Search size={14}/><input aria-label="搜索素材" placeholder={`搜索 ${library.length} 个素材`} value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={(e)=>{if(e.key==='Escape'&&query){e.preventDefault();e.stopPropagation();setQuery('');}}}/>
               {query&&<button aria-label="清空搜索" onClick={()=>setQuery('')}><X size={13}/></button>}</label>
-              <button title={compact?'切换到网格':'切换到列表'} aria-label={compact?'切换到网格':'切换到列表'} onClick={()=>{setCompact(!compact);localStorage.setItem('vc_media_layout',compact?'grid':'list')}}>{compact?<LayoutGrid size={16}/>:<List size={17}/>}</button>
+              <button title={compact?'切换到网格':'切换到列表'} aria-label={compact?'切换到网格':'切换到列表'} onClick={()=>{setCompact(!compact);try{localStorage.setItem('vc_media_layout',compact?'grid':'list')}catch{}}}>{compact?<LayoutGrid size={16}/>:<List size={17}/>}</button>
             </div>
             {library.length>0&&!matches.length&&<p role="status" className="library-empty">没有匹配的素材</p>}
             <div className={`media-grid grid grid-cols-2 gap-2 ${compact?'is-list':''}`}>
@@ -397,7 +430,10 @@ export const AssetPanel: React.FC = () => {
                           className="ready-dot"/>
                       )}
                       {m.kind === 'video' && m.proxyStatus === 'generating' && (
-                        <span className="text-[9px] text-[var(--accent)]">代理中...</span>
+                        <span className="px-1 rounded bg-black/70 text-[9px] text-white">代理中...</span>
+                      )}
+                      {m.kind === 'video' && m.proxyStatus === 'failed' && (
+                        <span className="px-1 rounded bg-[var(--error)] text-[9px] text-white" title="代理生成失败，预览将使用原片">代理失败</span>
                       )}
                     </div>
                     <button
@@ -405,7 +441,7 @@ export const AssetPanel: React.FC = () => {
                       onDoubleClick={e=>e.stopPropagation()}
                       onClick={() => handleAddMediaToTimeline(m)}
                       title="添加到播放头"
-                      className="w-5 h-5 rounded-full bg-white/[0.12] hover:bg-[var(--accent)] text-[var(--text-primary)] flex items-center justify-center transition-colors duration-150 cursor-pointer"
+                      className="w-5 h-5 rounded-full bg-[var(--bg-elevated)] hover:bg-[var(--accent)] text-[var(--text-primary)] hover:text-[var(--on-action)] flex items-center justify-center transition-colors duration-150 cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
                     </button>
@@ -415,7 +451,7 @@ export const AssetPanel: React.FC = () => {
                       {m.name}
                     </div>
                     <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
-                      {m.width?`${m.width} × ${m.height}`:m.kind==='audio'?'音频':'图片'}
+                      {m.width && m.height ? `${m.width} × ${m.height}` : m.kind === 'audio' ? '音频' : m.kind === 'video' ? '视频' : '图片'}
                     </div>
                   </div>
                 </div>
@@ -429,11 +465,17 @@ export const AssetPanel: React.FC = () => {
               </div>
             )}
 
-            {activeLeftTab === 'audio' && sfxCatalog.length > 0 && (
+            {activeLeftTab === 'audio' && sfxCatalog.length > 0 && (() => {
+              const q = query.trim().toLowerCase();
+              const filteredSfx = q
+                ? sfxCatalog.filter((s) => `${s.name} ${s.tag} ${s.description}`.toLowerCase().includes(q))
+                : sfxCatalog;
+              if (!filteredSfx.length) return null;
+              return (
               <div className="pt-3 border-t border-white/[0.08] space-y-2">
                 <div className="text-[12px] font-medium text-[var(--text-primary)]">内置音效 (SFX)</div>
                 <div className="grid grid-cols-2 gap-1.5">
-                  {sfxCatalog.map((s) => (
+                  {filteredSfx.map((s) => (
                     <button
                       key={s.id}
                       draggable
@@ -453,7 +495,8 @@ export const AssetPanel: React.FC = () => {
                   ))}
                 </div>
               </div>
-            )}
+              );
+            })()}
           </div>
         )}
 
@@ -497,6 +540,7 @@ export const AssetPanel: React.FC = () => {
                         <div className="text-[12px] font-medium text-[var(--text-primary)] truncate">{card.name}</div>
                         <button
                           type="button"
+                          onDoubleClick={(e) => e.stopPropagation()}
                           onClick={(e) => {
                             e.stopPropagation();
                             setExpandedCardId(isExpanded ? null : card.id);
@@ -513,28 +557,33 @@ export const AssetPanel: React.FC = () => {
                       <div className="text-[11px] text-[var(--text-secondary)] leading-[1.35] line-clamp-2">{card.summary}</div>
                       <AnimatedDisclosure open={isExpanded}>
                         <div className="mt-1 p-2 rounded-lg bg-[var(--bg-panel)] border border-white/[0.08] text-[10.5px] text-[var(--text-primary)] space-y-1">
-                          <div className="text-[var(--text-secondary)]">{card.summary}</div>
                           <div className="text-[11px] text-[var(--text-muted)] line-clamp-3 font-mono">
                             {card.motionFacePrompt}
                           </div>
                         </div>
                       </AnimatedDisclosure>
-                      <div className="flex items-center justify-between pt-0.5">
-                        <span className="text-[11px] text-[var(--text-secondary)] tabular-nums">
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <span className="text-[11px] text-[var(--text-secondary)] tabular-nums min-w-0 truncate">
                           {card.duration}s · 音效 {card.recommendedSfx}
                         </span>
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex items-center gap-2 shrink-0">
                           <button
+                            onDoubleClick={(e) => e.stopPropagation()}
                             onClick={async () => {
-                              await navigator.clipboard.writeText(card.motionFacePrompt);
-                              showToast('已复制 AI 提示词');
+                              try {
+                                await navigator.clipboard.writeText(card.motionFacePrompt);
+                                showToast('已复制 AI 提示词');
+                              } catch {
+                                showToast('复制失败，请检查剪贴板权限', 'red');
+                              }
                             }}
-                            className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1 cursor-pointer"
+                            className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                           >
-                            <ClipboardCopy className="w-3 h-3" />
+                            <ClipboardCopy className="w-3 h-3 shrink-0" />
                             <span>提示词</span>
                           </button>
                           <button
+                            onDoubleClick={(e) => e.stopPropagation()}
                             onClick={() =>
                               void runOp({
                                 type: 'apply_shotcard',
@@ -543,7 +592,7 @@ export const AssetPanel: React.FC = () => {
                                 withSfx: true,
                               })
                             }
-                            className="px-2.5 py-0.5 rounded-md bg-[var(--bg-hover)] hover:bg-[var(--accent)] text-[var(--text-primary)] text-[11px] font-medium transition-colors duration-150 cursor-pointer"
+                            className="px-2.5 py-0.5 rounded-md bg-[var(--bg-hover)] hover:bg-[var(--accent)] text-[var(--text-primary)] hover:text-[var(--on-action)] text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors duration-150 cursor-pointer"
                           >
                             应用
                           </button>
@@ -595,16 +644,21 @@ export const AssetPanel: React.FC = () => {
                 >
                   <div>
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[12px] font-semibold" style={{ color: preset.style.color }}>
+                      <span
+                        aria-hidden="true"
+                        className="w-3.5 h-3.5 rounded-sm border border-[var(--border-control)] shrink-0"
+                        style={{ background: preset.style.backgroundColor && preset.style.backgroundColor !== 'transparent' ? preset.style.backgroundColor : '#1a1a1d', boxShadow: `inset 0 0 0 2px ${preset.style.color}` }}
+                      />
+                      <span className="text-[12px] font-semibold text-[var(--text-primary)]">
                         {preset.name}
                       </span>
                       {preset.style.animationStyle === 'karaoke-pop' && (
-                        <span className="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)]/15 text-[var(--text-secondary)] text-[9px] font-medium">
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--bg-hover)] text-[var(--text-secondary)] text-[9px] font-medium">
                           逐词高亮
                         </span>
                       )}
                       {preset.style.secondaryContent && (
-                        <span className="px-1.5 py-0.5 rounded bg-white/[0.08] text-[var(--text-primary)] text-[9px]">
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--bg-hover)] text-[var(--text-primary)] text-[9px]">
                           双语
                         </span>
                       )}
@@ -705,7 +759,7 @@ export const AssetPanel: React.FC = () => {
               <h2 className="text-[12px] font-semibold text-[var(--text-primary)]">调色滤镜 & 3D LUT</h2>
               <button
                 onClick={() => lutInputRef.current?.click()}
-                className="flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--accent)] border border-white/[0.08] text-[11px] text-[var(--text-primary)] transition-colors cursor-pointer"
+                className="flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--bg-elevated)] hover:bg-[var(--accent)] border border-white/[0.08] text-[11px] text-[var(--text-primary)] hover:text-[var(--on-action)] transition-colors cursor-pointer"
               >
                 <Upload className="w-3 h-3" />
                 <span>导入 .cube</span>
@@ -745,10 +799,14 @@ export const AssetPanel: React.FC = () => {
                       })
                     }
                   onClick={() => {
+                    const visualIds = selectedClipIds.filter((cid) =>
+                      project?.tracks.some((t) => !t.locked && t.clips.some((c) => c.id === cid && (c.type === 'video' || c.type === 'image' || c.type === 'adjustment')))
+                    );
                     if (selectedClipIds.length > 1) {
+                      if (!visualIds.length) { showToast('所选片段不支持 LUT 调色', 'amber'); return; }
                       void runOp({
                         type: 'batch_edit',
-                        ops: selectedClipIds.map((clipId) => ({
+                        ops: visualIds.map((clipId) => ({
                           op: 'apply_lut',
                           clipId,
                           lutPath: lut.relativePath,
@@ -795,10 +853,14 @@ export const AssetPanel: React.FC = () => {
                     setDragAsset(e, { kind: 'filter-preset', filterPresetId: f.id, name: f.name })
                   }
                   onClick={() => {
+                    const visualIds = selectedClipIds.filter((cid) =>
+                      project?.tracks.some((t) => !t.locked && t.clips.some((c) => c.id === cid && (c.type === 'video' || c.type === 'image' || c.type === 'adjustment')))
+                    );
                     if (selectedClipIds.length > 1) {
+                      if (!visualIds.length) { showToast('所选片段不支持滤镜调色', 'amber'); return; }
                       void runOp({
                         type: 'batch_edit',
-                        ops: selectedClipIds.map((clipId) => ({
+                        ops: visualIds.map((clipId) => ({
                           op: 'apply_color_preset',
                           clipId,
                           presetId: f.id,
@@ -864,14 +926,14 @@ export const AssetPanel: React.FC = () => {
                         <button
                           onClick={() => void toggleAnnotationStatus(ann)}
                           title="标记已处理"
-                          className="text-[var(--text-secondary)] hover:text-[var(--text-secondary)] cursor-pointer"
+                          className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
                         </button>
                         <button
                           onClick={() => handleCurvedDeleteAnnotation(ann.id)}
                           title="删除批注"
-                          className="text-[var(--text-secondary)] hover:text-[var(--text-secondary)] cursor-pointer"
+                          className="text-[var(--text-secondary)] hover:text-[var(--error)] cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -895,24 +957,37 @@ export const AssetPanel: React.FC = () => {
                   <div
                     key={item.id}
                     draggable
-                    onDragStart={() => setDragShotId(item.id)}
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData('application/x-vlogcut-shotbook', item.id);
+                      e.dataTransfer.effectAllowed = 'move';
+                      setDragShotId(item.id);
+                    }}
                     onDragOver={(e) => {
+                      if (!dragShotId) return;
                       e.preventDefault();
-                      if (!dragShotId || dragShotId === item.id) return;
-                      setShotbookOrder((prev) => {
-                        const base = prev.length === shotbook.length ? [...prev] : shotbook.map((s) => s.id);
-                        const from = base.indexOf(dragShotId);
-                        const to = base.indexOf(item.id);
-                        if (from === -1 || to === -1 || from === to) return prev;
-                        const [moved] = base.splice(from, 1);
-                        base.splice(to, 0, moved);
-                        return base;
-                      });
                     }}
                     onDrop={(e) => {
                       e.preventDefault();
-                      if (dragShotId) showToast('已调整分镜施工单顺序');
+                      const movingId = dragShotId || e.dataTransfer.getData('application/x-vlogcut-shotbook');
                       setDragShotId(null);
+                      if (!movingId || movingId === item.id || !project) return;
+                      const base = shotbookOrder.length === shotbook.length ? [...shotbookOrder] : shotbook.map((s) => s.id);
+                      const from = base.indexOf(movingId);
+                      const to = base.indexOf(item.id);
+                      if (from === -1 || to === -1 || from === to) return;
+                      const [moved] = base.splice(from, 1);
+                      base.splice(to, 0, moved);
+                      const map = new Map(shotbook.map((s) => [s.id, s]));
+                      const reordered = base.map((id, i) => ({ ...map.get(id)!, index: i + 1 }));
+                      setShotbookOrder(base);
+                      void fetch(`/api/projects/${encodeURIComponent(project.id)}/shotbook`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ shotbook: reordered, source: 'human' }),
+                      }).then((r) => {
+                        if (r.ok) showToast('已保存分镜施工单顺序');
+                        else showToast('保存分镜顺序失败', 'red');
+                      }).catch(() => showToast('保存分镜顺序失败', 'red'));
                     }}
                     onDragEnd={() => setDragShotId(null)}
                     style={{ transition: 'transform 180ms var(--vc-spring), opacity 180ms var(--vc-spring)' }}
@@ -961,7 +1036,7 @@ export const AssetPanel: React.FC = () => {
                     <div key={q.id} className="p-2 rounded-lg bg-[var(--bg-elevated)] border border-white/[0.06] text-[11px]">
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="text-[var(--text-primary)] font-medium">v{q.version} · {q.reviewer}</span>
-                        <span className={q.passed ? 'text-[var(--text-secondary)]' : 'text-[var(--text-secondary)]'}>
+                        <span className={q.passed ? 'text-[var(--ready)]' : 'text-[var(--warn)]'}>
                           {q.passed ? '通过' : '需迭代'}
                         </span>
                       </div>

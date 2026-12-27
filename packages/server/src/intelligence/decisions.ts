@@ -28,6 +28,7 @@ import {
   type TakeComparisonGroup,
 } from '@vlogcut/core/intelligence';
 import { Vault, digest, shortId } from './vault.js';
+import { readGlobalUserPreferences } from './knowledge-packs.js';
 import { libraryRevision, manifest, readShots, transcripts, type Asset } from './library.js';
 import { evidenceCapturedRange, evidenceStateRevision, parseAckRange } from './evidence.js';
 import { getStyleDnaConfig } from './styles.js';
@@ -2857,8 +2858,9 @@ export function getPreferences(
     preferenceRevision: prefs.revision,
     learningConfig: styleConfig,
     rules,
+    globalConfirmedPreferences: readGlobalUserPreferences(),
     recentCorrections: prefs.corrections.slice(-20),
-    policyNote: '单次人工选择默认仅影响当前条目；长期偏好须由用户在 Studio 明确确认。MCP 代理不得伪造人工操作。',
+    policyNote: '单次人工选择默认仅影响当前条目；长期偏好须由用户在 Studio 明确确认。MCP 代理不得伪造人工操作，不跨项目读取未授权素材。',
   };
 }
 

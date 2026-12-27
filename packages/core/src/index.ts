@@ -7,5 +7,6 @@ export * from './shotcards.js';
 export * from './vlog-profiles.js';
 export * from './film-html.js';
 export * from './timeline-ops.js';
+export * from './subtitle-tools.js';
 
 export * from './otio.js';

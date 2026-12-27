@@ -1,6 +1,6 @@
 {
   "name": "@vlogcut/core",
-  "version": "3.1.0-beta.1",
+  "version": "3.1.0-beta.2",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -20,6 +20,10 @@
     "./director": {
       "types": "./dist/director/index.d.ts",
       "import": "./dist/director/index.js"
+    },
+    "./audio": {
+      "types": "./dist/audio/index.d.ts",
+      "import": "./dist/audio/index.js"
     },
     "./editing": {
       "types": "./dist/editing/index.d.ts",

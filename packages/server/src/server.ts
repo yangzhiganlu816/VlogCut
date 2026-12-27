@@ -3,14 +3,35 @@ import { updateDecisionsByHuman } from './intelligence/decisions.js';
 import {executeIntelligence,cloudAction,operations} from './intelligence/operations.js';
 import { approveReviewByHuman } from './intelligence/review.js';
 import { schemas as directorSchemas } from './intelligence/core-schemas.js';
-import { loadKnowledgeBase } from './intelligence/knowledge.js';
+import { clearKnowledgeCache, loadKnowledgeBase, resolveKnowledgeRoot } from './intelligence/knowledge.js';
+import {
+  applyKnowledgePackUpdate,
+  checkKnowledgePackUpdate,
+  listKnowledgePackStatus,
+  rollbackKnowledgePack,
+} from './intelligence/knowledge-packs.js';
 import {Vault} from './intelligence/vault.js';
 import {mediaFilters} from '@vlogcut/media';
 import { compactTimeline, look, perceive } from './agent-api.js';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
-import { agentStatus, configureAgent, probeLocal, dshPatch, isAgentTarget, type AgentTarget } from './agent-setup.js';
+import {
+  AGENT_REGISTRY,
+  agentStatus,
+  agentTargets,
+  buildMcpServerEntry,
+  configureAgent,
+  configureGenericJson,
+  dshPatch,
+  formatMcpConfig,
+  isAgentTarget,
+  probeLocal,
+  renderSkillMarkdown,
+  type AgentTarget,
+  type GenericSetupOptions,
+} from './agent-setup.js';
+export { AGENT_REGISTRY, agentTargets, isAgentTarget, type AgentTarget, type GenericSetupOptions };
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
@@ -97,25 +118,33 @@ export function getIntegrationInfo(port: number, projectsDir = resolveDefaultPro
   const command = packagedMcpExe ? packagedMcpExe : 'node';
   const args = packagedMcpExe ? ([] as string[]) : [mcpEntry];
 
-  const antigravityMcp = {
-    mcpServers: {
-      vlogcut: {
-        command,
-        args,
-        env: {
-          VLOGCUT_STUDIO_URL: studioUrl,
-          VLOGCUT_PROJECTS_DIR: projectsDir,
-          VLOGCUT_AGENT_SOURCE: 'antigravity',
-        },
-      },
-    },
+  const agentConfigs = Object.fromEntries(
+    agentTargets.map((t) => [t, formatMcpConfig(command, args, projectsDir, studioUrl, t)])
+  ) as Record<AgentTarget, string>;
+
+  const genericEnv = {
+    VLOGCUT_STUDIO_URL: studioUrl,
+    VLOGCUT_PROJECTS_DIR: projectsDir,
+    VLOGCUT_AGENT_SOURCE: 'mcp-client',
   };
 
-  const codexBlock = [
-    '[mcp_servers.vlogcut]', 'command = ' + JSON.stringify(command), 'args = ' + JSON.stringify(args), '',
-    '[mcp_servers.vlogcut.env]', 'VLOGCUT_STUDIO_URL = ' + JSON.stringify(studioUrl),
-    'VLOGCUT_PROJECTS_DIR = ' + JSON.stringify(projectsDir), 'VLOGCUT_AGENT_SOURCE = "codex"',
-  ].join('\n');
+  const sharedSkillsSrc = path.join(repoRoot, 'integrations', 'shared');
+  const genericSkillSrc = path.join(sharedSkillsSrc, 'SKILL.md');
+  let genericSkillPrompt = '';
+  try {
+    if (fs.existsSync(genericSkillSrc)) {
+      genericSkillPrompt = renderSkillMarkdown(sharedSkillsSrc, {
+        label: '通用 MCP Agent',
+        configHint: '标准 MCP stdio 配置（适用于 Cherry Studio、通义灵码、Cline、Roo Code、Continue、ChatWise、LobeChat 等）',
+      });
+    }
+  } catch {
+    genericSkillPrompt = '';
+  }
+
+  const cliPrefix = packagedCliExe
+    ? `"${packagedCliExe}"`
+    : `node "${path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js')}"`;
 
   return {
     studioUrl,
@@ -125,61 +154,56 @@ export function getIntegrationInfo(port: number, projectsDir = resolveDefaultPro
     command,
     args,
     isPackaged: Boolean(packagedMcpExe),
-    antigravityMcpJson: JSON.stringify(antigravityMcp, null, 2),
-    codexToml: codexBlock,
-    setupCommand: packagedCliExe
-      ? `"${packagedCliExe}" setup-agents --apply --target codex`
-      : `node "${path.join(repoRoot, 'packages', 'cli', 'dist', 'index.js')}" setup-agents --apply --target codex`,
-    antigravitySkillSrc: path.join(repoRoot, 'integrations', 'antigravity', 'SKILL.md'),
-    codexSkillSrc: path.join(repoRoot, 'integrations', 'codex', 'SKILL.md'),
-    sharedSkillsSrc: path.join(repoRoot, 'integrations', 'shared'),
-    dshMcpYaml: dshPatch(command,args,projectsDir,studioUrl),
-    claudeMcpJson: JSON.stringify(
-      {
-        mcpServers: {
-          vlogcut: {
-            type: 'stdio',
-            command,
-            args,
-            env: {
-              VLOGCUT_STUDIO_URL: studioUrl,
-              VLOGCUT_PROJECTS_DIR: projectsDir,
-              VLOGCUT_AGENT_SOURCE: 'claude-code',
-            },
-          },
-        },
-      },
-      null,
-      2,
-    ),
+    antigravityMcpJson: agentConfigs.antigravity,
+    codexToml: agentConfigs.codex,
+    setupCommand: `${cliPrefix} setup-agents --apply --target codex`,
+    genericCliCommand: `${cliPrefix} setup-agents --apply --target generic --config-path "<你的MCP配置文件.json>"`,
+    antigravitySkillSrc: genericSkillSrc,
+    codexSkillSrc: genericSkillSrc,
+    genericSkillSrc,
+    genericSkillPrompt,
+    sharedSkillsSrc,
+    dshMcpYaml: agentConfigs.dsh,
+    claudeMcpJson: agentConfigs.claude,
+    agentConfigs,
+    genericEnv,
     genericMcpJson: JSON.stringify(
-      {
-        mcpServers: {
-          vlogcut: {
-            command,
-            args,
-            env: {
-              VLOGCUT_STUDIO_URL: studioUrl,
-              VLOGCUT_PROJECTS_DIR: projectsDir,
-              VLOGCUT_AGENT_SOURCE: 'mcp-client',
-            },
-          },
-        },
-      },
+      { mcpServers: { vlogcut: buildMcpServerEntry(command, args, projectsDir, studioUrl, 'mcp-client', 'mcpServers') } },
       null,
-      2,
+      2
     ),
+    genericVscodeMcpJson: JSON.stringify(
+      { servers: { vlogcut: buildMcpServerEntry(command, args, projectsDir, studioUrl, 'mcp-client', 'stdio') } },
+      null,
+      2
+    ),
+    genericOpencodeMcpJson: JSON.stringify(
+      { mcp: { vlogcut: buildMcpServerEntry(command, args, projectsDir, studioUrl, 'mcp-client', 'opencode') } },
+      null,
+      2
+    ),
+    genericToml: [
+      '[mcp_servers.vlogcut]',
+      'command = ' + JSON.stringify(command),
+      'args = ' + JSON.stringify(args),
+      '',
+      '[mcp_servers.vlogcut.env]',
+      'VLOGCUT_STUDIO_URL = ' + JSON.stringify(studioUrl),
+      'VLOGCUT_PROJECTS_DIR = ' + JSON.stringify(projectsDir),
+      'VLOGCUT_AGENT_SOURCE = "mcp-client"',
+    ].join('\n'),
   };
 }
 
 export function getAgentDiagnostics(port = 4310, projectsDirOverride?: string) {
   const info = getIntegrationInfo(port, projectsDirOverride);
-  const codex = agentStatus(info,'codex');
-  const antigravity = agentStatus(info,'antigravity');
+  const agents = Object.fromEntries(
+    agentTargets.map((t) => [t, agentStatus(info, t)])
+  ) as Record<AgentTarget, ReturnType<typeof agentStatus>>;
   const schemaSha256 = createHash('sha256').update(JSON.stringify(directorSchemas)).digest('hex');
   return {
     ok: fs.existsSync(info.mcpEntry),
-    version: '3.1.0-beta.1',
+    version: '3.1.0-beta.2',
     mcpEntry: info.mcpEntry,
     mcpExists: fs.existsSync(info.mcpEntry),
     isPackaged: info.isPackaged,
@@ -189,19 +213,39 @@ export function getAgentDiagnostics(port = 4310, projectsDirOverride?: string) {
     operationCount: operations.size,
     schemaSha256,
     knowledgeCount: loadKnowledgeBase().length,
-    agents: { codex, antigravity, dsh:agentStatus(info,'dsh'), claude:agentStatus(info,'claude') },
-    antigravityConfigured: antigravity.configured,
-    codexConfigured: codex.configured,
+    agents,
+    antigravityConfigured: agents.antigravity.configured,
+    codexConfigured: agents.codex.configured,
     sharedSkillsAvailable: fs.existsSync(info.sharedSkillsSrc),
     clientRestartNote: '更新 MCP Schema 或版本后，如旧宿主未刷新工具列表，请重启宿主进程或重连 MCP',
   };
 }
 
-export function applyAgentIntegration(port: number, target: AgentTarget, action: 'install' | 'restore' = 'install') {
-  const info = getIntegrationInfo(port);
-  const state = agentStatus(info,target);
+export function applyAgentIntegration(port: number, target: AgentTarget, action: 'install' | 'restore' = 'install', projectsDirOverride?: string) {
+  const info = getIntegrationInfo(port, projectsDirOverride);
+  const state = agentStatus(info, target);
   if (!state.version) throw Error('配置无法解析，未修改');
   return configureAgent(info, target, action, state.version);
+}
+
+export function applyGenericAgentIntegration(
+  port: number,
+  action: 'install' | 'restore',
+  opts: GenericSetupOptions,
+  projectsDirOverride?: string
+) {
+  const info = getIntegrationInfo(port, projectsDirOverride);
+  return configureGenericJson(info, action, opts);
+}
+
+function sanitizeWindowsFilename(raw: string): string {
+  const cleaned = raw.replace(/[<>:"/\\|?*]/g, '_').replace(/[. ]+$/, '');
+  if (!cleaned || cleaned === '.' || cleaned === '..') return '';
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(cleaned) ? `_${cleaned}` : cleaned;
+}
+
+function encodeProjectFileUrl(projectId: string, relPath: string): string {
+  return `/api/projects/${encodeURIComponent(projectId)}/files/${relPath.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/')}`;
 }
 
 export async function startStudioServer(options: StudioServerOptions = {}) {
@@ -222,11 +266,19 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
   const sockets = new Set<WebSocket>();
   const renderJobs = new Map<string, RenderJobState>();
 
+  const isAllowedStudioOrigin = (origin: string | undefined) =>
+    origin === `http://127.0.0.1:${actualPort}` || origin === `http://localhost:${actualPort}`;
+
   function broadcast(eventName: string, payload: unknown) {
     const msg = JSON.stringify({ event: eventName, payload });
     for (const ws of sockets) {
       if (ws.readyState === ws.OPEN) {
-        ws.send(msg);
+        try {
+          ws.send(msg);
+        } catch {
+          sockets.delete(ws);
+          try { ws.terminate(); } catch { /* ignore */ }
+        }
       }
     }
   }
@@ -249,14 +301,18 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
   const upload = multer({
     storage: multer.diskStorage({
       destination: (req, _file, cb) => {
-        const dir = path.join(store.getProjectDir(String(req.params.id)), 'assets');
+        const id = String(req.params.id);
+        if (!store.hasProject(id)) return cb(new Error(`Project "${id}" does not exist.`), '');
+        const dir = path.join(store.getProjectDir(id), 'assets');
         fs.mkdirSync(dir, { recursive: true });
         cb(null, dir);
       },
       filename: (req, file, cb) => {
-        const safe = Buffer.from(file.originalname, 'latin1').toString('utf8').replace(/[<>:"/\\|?*]/g, '_');
-        const dir=path.join(store.getProjectDir(String(req.params.id)),'assets');
-        if (!safe||safe==='.'||safe==='..')return cb(new Error('文件名无效'),'');
+        const id = String(req.params.id);
+        if (!store.hasProject(id)) return cb(new Error(`Project "${id}" does not exist.`), '');
+        const safe = sanitizeWindowsFilename(Buffer.from(file.originalname, 'latin1').toString('utf8'));
+        const dir=path.join(store.getProjectDir(id),'assets');
+        if (!safe) return cb(new Error('文件名无效'),'');
         // 独占预留名称，避免并发上传同名素材时覆盖原片。
         try{fs.closeSync(fs.openSync(path.join(dir,safe),'wx'));cb(null,safe)}
         catch(e){if((e as NodeJS.ErrnoException).code==='EEXIST')cb(null,randomUUID()+'-'+safe);else cb(e as Error,'')}
@@ -299,12 +355,12 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
     catch(e){res.status(400).json({error:e instanceof Error?e.message:'智能任务失败'})}
   });
   app.post('/api/projects/:id/cloud/:action',async(req,res)=>{
-    if(req.headers.origin!==`http://127.0.0.1:${actualPort}` || req.headers['x-vlogcut-confirm']!=='studio')return res.status(403).json({error:'仅允许本机 Studio 明确授权'});
+    if(!isAllowedStudioOrigin(req.headers.origin) || req.headers['x-vlogcut-confirm']!=='studio')return res.status(403).json({error:'仅允许本机 Studio 明确授权'});
     try{res.json(await cloudAction(new Vault(store,req.params.id),req.params.action,req.body))}
     catch(e){res.status(400).json({error:e instanceof Error?e.message:'云端请求失败'})}
   });
   app.post('/api/projects/:id/selects/human-update',async(req,res)=>{
-    if(req.headers.origin!==`http://127.0.0.1:${actualPort}` || req.headers['x-vlogcut-confirm']!=='studio')return res.status(403).json({error:'仅允许 Studio 人工改选'});
+    if(!isAllowedStudioOrigin(req.headers.origin) || req.headers['x-vlogcut-confirm']!=='studio')return res.status(403).json({error:'仅允许 Studio 人工改选'});
     try {
       const result=await updateSelectByHuman(new Vault(store,req.params.id),req.body);
       broadcast('selects:updated',{projectId:req.params.id,op:'selects.human_update',updatedAt:Date.now()});
@@ -313,7 +369,7 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
     } catch(e){res.status(400).json({error:e instanceof Error?e.message:'人工改选失败'})}
   });
   app.post('/api/projects/:id/decisions/human-update',async(req,res)=>{
-    if(req.headers.origin!==`http://127.0.0.1:${actualPort}` || req.headers['x-vlogcut-confirm']!=='studio')return res.status(403).json({error:'仅允许 Studio 人工决策修正'});
+    if(!isAllowedStudioOrigin(req.headers.origin) || req.headers['x-vlogcut-confirm']!=='studio')return res.status(403).json({error:'仅允许 Studio 人工决策修正'});
     try {
       const result=await updateDecisionsByHuman(new Vault(store,req.params.id),req.body);
       broadcast('decisions:updated',{projectId:req.params.id,op:'decisions.human_update',updatedAt:Date.now()});
@@ -322,7 +378,7 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
     } catch(e){res.status(400).json({error:e instanceof Error?e.message:'人工决策修正失败'})}
   });
   app.post('/api/projects/:id/review/human-approve',(req,res)=>{
-    if(req.headers.origin!==`http://127.0.0.1:${actualPort}` || req.headers['x-vlogcut-confirm']!=='studio')return res.status(403).json({error:'仅允许本机 Studio 用户确认人工审片放行'});
+    if(!isAllowedStudioOrigin(req.headers.origin) || req.headers['x-vlogcut-confirm']!=='studio')return res.status(403).json({error:'仅允许本机 Studio 用户确认人工审片放行'});
     try{
       const {planId,note}=(req.body??{}) as {planId?:string;note?:string};
       const result=approveReviewByHuman(new Vault(store,req.params.id),{planId,note,actor:'human'});
@@ -334,7 +390,7 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
     res.json({
       ok: true,
       service: 'vlogcut-studio',
-      version:'3.1.0-beta.1',
+      version:'3.1.0-beta.2',
       port: actualPort,
       projectsDir: store.projectsDir,
       activeProjectId: defaultProjectId,
@@ -370,20 +426,87 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
   });
 
   app.post('/api/system/setup-agents', async (req, res) => {
-    if (req.headers.origin !== 'http://127.0.0.1:' + actualPort || req.headers['x-vlogcut-confirm'] !== 'studio') {
+    if (!isAllowedStudioOrigin(req.headers.origin) || req.headers['x-vlogcut-confirm'] !== 'studio') {
       return res.status(403).json({error:'请通过本机 Studio 确认操作'});
     }
-    const {action,target,version} = req.body ?? {};
+    const {action,target,version,variant} = req.body ?? {};
     const info = getIntegrationInfo(actualPort,store.projectsDir);
     try {
       if (action === 'probe') return res.json(await probeLocal(info));
       if (!isAgentTarget(target) || !['install','restore'].includes(action) || typeof version !== 'string') {
         return res.status(400).json({error:'请选择客户端并刷新配置'});
       }
-      return res.json(configureAgent(info,target,action,version));
+      return res.json(configureAgent(info,target,action,version,undefined,typeof variant==='string'?variant:undefined));
     } catch (err) {
       const message = err instanceof Error && !(err instanceof SyntaxError) && !('code' in err) ? err.message : '操作失败，请检查路径、权限、备份与配置格式';
       return res.status(409).json({error:message});
+    }
+  });
+
+  // Local 3-tier style & skill packs (offline instant status; manual explicit GitHub update/rollback only)
+  app.get('/api/system/skills/status', (_req, res) => {
+    const factoryRoot = resolveKnowledgeRoot();
+    if (!factoryRoot) return res.status(500).json({ error: '未能定位内置剪辑知识库目录' });
+    res.json(listKnowledgePackStatus(factoryRoot));
+  });
+
+  app.post('/api/system/skills/check', async (req, res) => {
+    if (!isAllowedStudioOrigin(req.headers.origin) || req.headers['x-vlogcut-confirm'] !== 'studio') {
+      return res.status(403).json({ error: '请通过本机 Studio 确认操作' });
+    }
+    const factoryRoot = resolveKnowledgeRoot();
+    if (!factoryRoot) return res.status(500).json({ error: '未能定位内置剪辑知识库目录' });
+    const { registryUrl, proxyUrl } = req.body ?? {};
+    if ((registryUrl !== undefined && typeof registryUrl !== 'string') || (proxyUrl !== undefined && typeof proxyUrl !== 'string')) {
+      return res.status(400).json({ error: '无效的清单地址或代理参数' });
+    }
+    try {
+      return res.json(
+        await checkKnowledgePackUpdate(factoryRoot, {
+          registryUrl: registryUrl?.trim() || undefined,
+          proxyUrl: proxyUrl?.trim() || undefined,
+        }),
+      );
+    } catch (err) {
+      return res.status(409).json({ error: err instanceof Error ? err.message : '检查风格库更新失败' });
+    }
+  });
+
+  app.post('/api/system/skills/update', async (req, res) => {
+    if (!isAllowedStudioOrigin(req.headers.origin) || req.headers['x-vlogcut-confirm'] !== 'studio') {
+      return res.status(403).json({ error: '请通过本机 Studio 确认操作' });
+    }
+    const factoryRoot = resolveKnowledgeRoot();
+    if (!factoryRoot) return res.status(500).json({ error: '未能定位内置剪辑知识库目录' });
+    const { registryUrl, proxyUrl } = req.body ?? {};
+    if ((registryUrl !== undefined && typeof registryUrl !== 'string') || (proxyUrl !== undefined && typeof proxyUrl !== 'string')) {
+      return res.status(400).json({ error: '无效的清单地址或代理参数' });
+    }
+    try {
+      const result = await applyKnowledgePackUpdate(factoryRoot, {
+        registryUrl: registryUrl?.trim() || undefined,
+        proxyUrl: proxyUrl?.trim() || undefined,
+      });
+      clearKnowledgeCache();
+      return res.json({ ...result, status: listKnowledgePackStatus(factoryRoot) });
+    } catch (err) {
+      return res.status(409).json({ error: err instanceof Error ? err.message : '更新风格库失败' });
+    }
+  });
+
+  app.post('/api/system/skills/rollback', (req, res) => {
+    if (!isAllowedStudioOrigin(req.headers.origin) || req.headers['x-vlogcut-confirm'] !== 'studio') {
+      return res.status(403).json({ error: '请通过本机 Studio 确认操作' });
+    }
+    const factoryRoot = resolveKnowledgeRoot();
+    if (!factoryRoot) return res.status(500).json({ error: '未能定位内置剪辑知识库目录' });
+    const { toFactory } = req.body ?? {};
+    try {
+      const result = rollbackKnowledgePack({ toFactory: Boolean(toFactory) });
+      clearKnowledgeCache();
+      return res.json({ ...result, status: listKnowledgePackStatus(factoryRoot) });
+    } catch (err) {
+      return res.status(409).json({ error: err instanceof Error ? err.message : '回滚风格库失败' });
     }
   });
 
@@ -445,8 +568,8 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
 
   app.put('/api/projects/:id/film-html', async (req, res) => {
     try {
-      const { filmHtml, source } = req.body as { filmHtml: string; source?: ActorSource };
-      const snapshot = await store.saveRawFilmHtml(req.params.id, filmHtml, source ?? 'human');
+      const { filmHtml, source, expectedRevision } = (req.body ?? {}) as { filmHtml: string; source?: ActorSource; expectedRevision?: string };
+      const snapshot = await store.saveRawFilmHtml(req.params.id, filmHtml, source ?? 'human', expectedRevision);
       res.json(snapshot);
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
@@ -492,14 +615,19 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
   });
 
   app.post('/api/projects/:id/media/import-local', async (req, res) => {
+    if (req.headers.origin && (!isAllowedStudioOrigin(req.headers.origin) || req.headers['x-vlogcut-confirm'] !== 'studio')) {
+      return res.status(403).json({ error: '仅允许本机 Studio 或本地 MCP 导入素材' });
+    }
     try {
-      const { filePath, targetName } = req.body as { filePath: string; targetName?: string };
-      if (!filePath || !fs.existsSync(filePath)) {
+      if (!store.hasProject(req.params.id)) return res.status(404).json({ error: `Project "${req.params.id}" does not exist.` });
+      const { filePath, targetName } = (req.body ?? {}) as { filePath: string; targetName?: string };
+      if (!filePath || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
         return res.status(400).json({ error: `Local file not found: ${filePath}` });
       }
       const assetsDir = path.join(store.getProjectDir(req.params.id), 'assets');
       fs.mkdirSync(assetsDir, { recursive: true });
-      const name = (targetName?.trim() || path.basename(filePath)).replace(/[<>:"/\\|?*]/g, '_');
+      const name = sanitizeWindowsFilename(targetName?.trim() || path.basename(filePath));
+      if (!name) return res.status(400).json({ error: '文件名无效' });
       const dest = store.resolveSafeProjectFile(req.params.id, `assets/${name}`);
       if (path.resolve(filePath) !== path.resolve(dest)) {
         if(fs.existsSync(dest))throw Error('同名素材已存在，请指定不同的 targetName');
@@ -544,6 +672,7 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
   // 3D LUT (.cube) management
   app.get('/api/projects/:id/luts', (req, res) => {
     try {
+      if (!store.hasProject(req.params.id)) return res.status(404).json({ error: `Project "${req.params.id}" does not exist.` });
       const luts = store.listLutFiles(req.params.id);
       res.json({ luts });
     } catch (err) {
@@ -554,6 +683,7 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
   app.post('/api/projects/:id/luts/upload', lutUpload.array('files', 10), async (req, res) => {
     try {
       const id = String(req.params.id);
+      if (!store.hasProject(id)) return res.status(404).json({ error: `Project "${id}" does not exist.` });
       const uploaded = (req.files as Express.Multer.File[] | undefined) ?? [];
       if (uploaded.length === 0) {
         return res.status(400).json({ error: 'No .cube LUT files uploaded.' });
@@ -573,7 +703,11 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
   });
 
   app.post('/api/projects/:id/luts/import', (req, res) => {
+    if (req.headers.origin && (!isAllowedStudioOrigin(req.headers.origin) || req.headers['x-vlogcut-confirm'] !== 'studio')) {
+      return res.status(403).json({ error: '仅允许本机 Studio 或本地 MCP 导入 LUT' });
+    }
     try {
+      if (!store.hasProject(req.params.id)) return res.status(404).json({ error: `Project "${req.params.id}" does not exist.` });
       const { filePath, targetName } = (req.body ?? {}) as { filePath: string; targetName?: string };
       const lut = store.importLocalLut(req.params.id, filePath, targetName);
       const luts = store.listLutFiles(req.params.id);
@@ -585,6 +719,7 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
 
   app.post('/api/projects/:id/media/generate-demo', async (req, res) => {
     try {
+      if (!store.hasProject(req.params.id)) return res.status(404).json({ error: `Project "${req.params.id}" does not exist.` });
       const created = await ensureDemoAssets(store.getProjectDir(req.params.id));
       const mediaFiles = await store.listMediaFiles(req.params.id);
       res.json({ created, mediaFiles });
@@ -632,7 +767,8 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
       const count = Math.min(16, Math.max(2, Number(req.query.count || 6)));
       const projDir = store.getProjectDir(req.params.id);
       const abs = store.resolveSafeProjectFile(req.params.id, rel);
-      const stripKey = rel.replace(/[^a-zA-Z0-9._-]/g, '_') + `_${count}`;
+      const stat = fs.statSync(abs);
+      const stripKey = createHash('sha256').update(JSON.stringify([rel, stat.size, stat.mtimeMs, count])).digest('hex').slice(0, 24);
       const outDir = path.join(projDir, '.vlogcut', 'cache', 'filmstrip', stripKey);
       let files: string[] = [];
       if (fs.existsSync(outDir) && fs.readdirSync(outDir).length > 0) {
@@ -640,9 +776,7 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
       } else {
         files = await extractFilmstrip(abs, outDir, count);
       }
-      const urls = files.map(
-        (f) => `/api/projects/${req.params.id}/files/.vlogcut/cache/filmstrip/${stripKey}/${path.basename(f)}`
-      );
+      const urls = files.map((f) => encodeProjectFileUrl(req.params.id, `.vlogcut/cache/filmstrip/${stripKey}/${path.basename(f)}`));
       res.json({ urls });
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
@@ -695,7 +829,8 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
 
   app.patch('/api/projects/:id/annotations/:annId', async (req, res) => {
     try {
-      const item = await store.updateAnnotation(req.params.id, req.params.annId, req.body);
+      const body = (req.body ?? {}) as { status?: 'open' | 'resolved'; note?: string; source?: ActorSource };
+      const item = await store.updateAnnotation(req.params.id, req.params.annId, body, body.source ?? 'human');
       res.json({ annotation: item });
     } catch (err) {
       res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
@@ -713,20 +848,35 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
 
   // Live AI Cursor & Playhead Seek (Editroom-style)
   app.post('/api/projects/:id/ai-cursor', (req, res) => {
-    const cursor: AiCursorState = {
-      agent: ['codex','dsh','claude-code','cli'].includes(req.body.agent) ? req.body.agent : 'antigravity',
-      time: Number(req.body.time ?? 0),
-      label: String(req.body.label ?? 'AI 正在编辑...'),
-      updatedAt: new Date().toISOString(),
-    };
-    broadcast('ai:cursor', { projectId: req.params.id, cursor });
-    res.json({ ok: true, cursor });
+    try {
+      const body = (req.body ?? {}) as { agent?: string; time?: unknown; label?: unknown };
+      const time = Number(body.time ?? 0);
+      if (!Number.isFinite(time) || time < 0) return res.status(400).json({ error: '无效的时间参数' });
+      const rawAgent = String(body.agent || '').trim().replace(/[^a-zA-Z0-9_-]/g, '-');
+      const cursor: AiCursorState = {
+        agent: !rawAgent || ['human', 'system'].includes(rawAgent.toLowerCase()) ? 'mcp-client' : rawAgent,
+        time,
+        label: String(body.label ?? 'AI 正在编辑...'),
+        updatedAt: new Date().toISOString(),
+      };
+      broadcast('ai:cursor', { projectId: req.params.id, cursor });
+      return res.json({ ok: true, cursor });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
   });
 
   app.post('/api/projects/:id/playhead', (req, res) => {
-    const time = Math.max(0, Number(req.body.time ?? 0));
-    broadcast('studio:seek', { projectId: req.params.id, time });
-    res.json({ ok: true, time });
+    try {
+      const body = (req.body ?? {}) as { time?: unknown };
+      const raw = Number(body.time ?? 0);
+      if (!Number.isFinite(raw)) return res.status(400).json({ error: '无效的时间参数' });
+      const time = Math.max(0, raw);
+      broadcast('studio:seek', { projectId: req.params.id, time });
+      return res.json({ ok: true, time });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+    }
   });
 
   // Beat detection
@@ -788,7 +938,7 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
     try {
       const snapshot = await store.loadProject(req.params.id);
       const opts = (req.body ?? {}) as ExportOptions;
-      const jobId = `job-${Date.now().toString(36)}`;
+      const jobId = `job-${randomUUID().slice(0, 12)}`;
       const job: RenderJobState = {
         id: jobId,
         projectId: req.params.id,
@@ -796,6 +946,12 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
         progress: 2,
         message: '准备渲染任务...',
       };
+      if (renderJobs.size > 50) {
+        for (const [k, v] of renderJobs) {
+          if (v.status !== 'running') renderJobs.delete(k);
+          if (renderJobs.size <= 30) break;
+        }
+      }
       renderJobs.set(jobId, job);
       broadcast('render:progress', job);
 
@@ -809,9 +965,9 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
           job.progress = 100;
           job.message = `渲染导出完成 (${result.encoderUsed})`;
           job.outputPath = result.outputPath;
-          const relOut = path.relative(snapshot.projectDir, result.outputPath).replace(/\\/g, '/');
-          if (relOut && !relOut.startsWith('..') && !path.isAbsolute(relOut)) {
-            job.downloadUrl = `/api/projects/${encodeURIComponent(req.params.id)}/files/${relOut}`;
+          const relOut = path.relative(snapshot.projectDir, result.outputPath);
+          if (relOut && relOut !== '..' && !relOut.startsWith('..' + path.sep) && !path.isAbsolute(relOut)) {
+            job.downloadUrl = encodeProjectFileUrl(req.params.id, relOut);
           }
           job.encoderUsed = result.encoderUsed;
           job.gpuName = result.gpuName;
@@ -833,7 +989,7 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
 
   app.get('/api/projects/:id/render/:jobId', (req, res) => {
     const job = renderJobs.get(req.params.jobId);
-    if (!job) return res.status(404).json({ error: 'Render job not found' });
+    if (!job || job.projectId !== req.params.id) return res.status(404).json({ error: 'Render job not found' });
     return res.json({ job });
   });
 
@@ -882,10 +1038,26 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
     const cacheControl = ext === '.cube' ? 'no-cache' : undefined;
 
     if (range) {
-      const parts = range.replace(/bytes=/, '').split('-');
-      const start = Number.parseInt(parts[0], 10);
-      const end = parts[1] ? Number.parseInt(parts[1], 10) : stat.size - 1;
-      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= stat.size || end >= stat.size || start > end) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+      if (!match || (match[1] === '' && match[2] === '')) {
+        res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
+        return res.end();
+      }
+      let start: number;
+      let end: number;
+      if (match[1] === '') {
+        const suffixLen = Number(match[2]);
+        if (!Number.isSafeInteger(suffixLen) || suffixLen <= 0 || stat.size === 0) {
+          res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
+          return res.end();
+        }
+        start = Math.max(0, stat.size - suffixLen);
+        end = stat.size - 1;
+      } else {
+        start = Number(match[1]);
+        end = match[2] === '' ? stat.size - 1 : Math.min(stat.size - 1, Number(match[2]));
+      }
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= stat.size || start > end) {
         res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
         return res.end();
       }
@@ -897,7 +1069,10 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
         'Content-Type': contentType,
         ...(cacheControl ? { 'Cache-Control': cacheControl } : {}),
       });
-      fs.createReadStream(abs, { start, end }).pipe(res);
+      const stream = fs.createReadStream(abs, { start, end });
+      stream.on('error', () => { if (!res.headersSent) res.status(500); res.end(); });
+      res.on('close', () => stream.destroy());
+      stream.pipe(res);
       return;
     }
 
@@ -907,7 +1082,10 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
       'Accept-Ranges': 'bytes',
       ...(cacheControl ? { 'Cache-Control': cacheControl } : {}),
     });
-    fs.createReadStream(abs).pipe(res);
+    const stream = fs.createReadStream(abs);
+    stream.on('error', () => { if (!res.headersSent) res.status(500); res.end(); });
+    res.on('close', () => stream.destroy());
+    stream.pipe(res);
   });
 
   // Static Studio UI hosting
@@ -928,6 +1106,19 @@ export async function startStudioServer(options: StudioServerOptions = {}) {
       res.sendFile(path.join(staticDir, 'index.html'));
     });
   }
+
+  // Return JSON for multer / malformed JSON / unhandled API errors instead of HTML pages
+  app.use((err: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const e = err as { code?: string; status?: number; message?: string };
+    const status = e?.code === 'LIMIT_FILE_SIZE' || e?.code === 'LIMIT_FILE_COUNT' ? 413 : typeof e?.status === 'number' && e.status >= 400 && e.status < 600 ? e.status : 400;
+    const message = e?.message || '请求处理失败';
+    if (res.headersSent) return;
+    if (req.path.startsWith('/api/')) {
+      res.status(status).json({ error: message });
+    } else {
+      res.status(status).type('text/plain').send(message);
+    }
+  });
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);

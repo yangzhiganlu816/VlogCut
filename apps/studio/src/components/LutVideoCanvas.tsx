@@ -308,8 +308,9 @@ export const LutVideoCanvas: React.FC<LutVideoCanvasProps> = ({
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, atlas.width, atlas.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, atlas.bytes);
     gl.uniform2f(gl.getUniformLocation(program, 'uAtlasGrid'), atlas.cols, atlas.rows);
     gl.uniform3fv(gl.getUniformLocation(program, 'uDomainMin'), lut.domainMin);
-    gl.uniform3fv(gl.getUniformLocation(program, 'uInvDomain'), lut.domainMax.map((v, i) => 1 / (v - lut.domainMin[i])));
+    gl.uniform3fv(gl.getUniformLocation(program, 'uInvDomain'), lut.domainMax.map((v, i) => 1 / ((v - lut.domainMin[i]) || 1)));
     if (gl.getError() === gl.NO_ERROR) st.loadedLutUrl = lutUrl;
+    else console.warn('LUT 纹理上传失败:', lutUrl);
   }, [lut, lutUrl, contextVersion]);
 
   // Draw helper

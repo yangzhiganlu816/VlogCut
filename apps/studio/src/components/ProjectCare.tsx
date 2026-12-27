@@ -23,6 +23,17 @@ export function ProjectCare() {
     }).catch(e => { if (!ctl.signal.aborted) setError(String(e)); });
     return () => ctl.abort();
   }, [id, open, filmHtml]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) {
+        e.preventDefault();
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, busy]);
   if (!project) return null;
   const online = new Set(mediaFiles.map(m => m.relativePath));
   const missing = [...new Set(project.tracks.flatMap(t => t.clips.flatMap(c => c.src && !online.has(c.src) ? [c.src] : [])))];
@@ -35,11 +46,11 @@ export function ProjectCare() {
     finally { setBusy(false); }
   };
   return <>
-    <button title="版本历史与素材重连" className="relative p-1.5 rounded-lg hover:bg-white/10 text-[var(--text-secondary)]" onClick={() => { setIsPlaying(false); setOpen(true); }}>
-      <History className="w-4 h-4" />{missing.length > 0 && <span className="absolute top-0 right-0 w-2 h-2 rounded-full bg-[var(--text-primary)]" />}
+    <button title="版本历史与素材重连" aria-label="版本历史与素材重连" className="relative p-1.5 rounded-lg hover:bg-white/10 text-[var(--text-secondary)]" onClick={() => { setIsPlaying(false); setOpen(true); }}>
+      <History className="w-4 h-4" />{missing.length > 0 && <span className="absolute top-0 right-0 w-2 h-2 rounded-full bg-[var(--warn)]" />}
     </button>
-    {open && createPortal(<div className="fixed inset-0 z-[100] bg-black/60 flex items-center justify-center backdrop-blur-sm" onMouseDown={() => !busy && setOpen(false)}>
-      <section role="dialog" aria-label="版本历史与素材重连" className="bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs w-[520px] max-h-[78vh] overflow-auto rounded-2xl p-5 border border-white/10 shadow-2xl" onMouseDown={e => e.stopPropagation()}>
+    {open && createPortal(<div className="vc-modal-backdrop fixed inset-0 z-[100] bg-black/60 flex items-center justify-center backdrop-blur-sm" onMouseDown={() => !busy && setOpen(false)}>
+      <section role="dialog" aria-label="版本历史与素材重连" className="vc-modal-surface bg-[var(--bg-elevated)] text-[var(--text-secondary)] text-xs w-[520px] max-h-[78vh] overflow-auto rounded-2xl p-5 border border-white/10 shadow-2xl" onMouseDown={e => e.stopPropagation()}>
         <div className="flex justify-between items-center"><strong className="text-sm">版本历史与素材重连</strong><button disabled={busy} aria-label="关闭历史" onClick={() => setOpen(false)}><X size={16}/></button></div>
         <p className="mt-2 text-[var(--text-secondary)]">{project.name} · 每次写入前保留时间轴，最近 50 份。恢复不替换素材文件。</p>
         {missing.length > 0 && <div className="mt-4 rounded-xl p-3 bg-[var(--text-primary)]/10">
@@ -55,7 +66,7 @@ export function ProjectCare() {
         <div className="mt-4 text-[var(--text-secondary)]">{error || (!data ? '正在读取…' : data.versions.length ? '最近保存' : '尚无历史版本')}</div>
         {data?.versions.map(v => <div className="mt-2 py-2 flex items-center gap-3 border-b border-white/5" key={v.id}>
           <div className="min-w-0 flex-1"><div className="truncate" title={v.summary}>{v.summary}</div><div className="mt-1 text-[11px] text-[var(--text-secondary)] tabular-nums">{new Date(v.time).toLocaleString('zh-CN')}</div></div>
-          <button disabled={busy} className="rounded-lg bg-white/10 px-3 py-1.5 hover:bg-[var(--accent)]" onClick={() => confirm('恢复该版本？当前工程也会保留，可撤销。') && void execute({ type:'restore_version', versionId:v.id })}>恢复</button>
+          <button disabled={busy} className="rounded-lg bg-[var(--bg-hover)] px-3 py-1.5 hover:bg-[var(--accent)] hover:text-[var(--on-action)]" onClick={() => confirm('恢复该版本？当前工程也会保留，可撤销。') && void execute({ type:'restore_version', versionId:v.id })}>恢复</button>
         </div>)}
       </section></div>,document.body)}
   </>;

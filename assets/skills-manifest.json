@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "version": "3.1.0-beta.2-skills.1",
+  "publishedAt": "2026-12-27T04:39:14.024Z",
+  "baseUrl": "./editorial-knowledge/",
+  "changelog": [
+    "新增 12 套纯本地风格提示词卡（L0–L3，含 LOOK 量化语法、BANNED 反默认黑名单与声明式互斥表）",
+    "新增 4 个提纯按需休眠模块（参考片学语法、视觉连续性圣经、缺料补图提示词、OpenFilm 动态视觉词典）",
+    "对齐内置 7 套 Vlog 题材画像默认值、单点真相字幕/防色带规范、官方 GitHub 清单源与防二次母带压缩纪律"
+  ],
+  "files": [
+    {
+      "id": "styles/ambient-landscape-immersion",
+      "path": "styles/ambient-landscape-immersion.md",
+      "sha256": "1dccc3534290210a9e04628d3406e7bcf046f5c43c9ba9a8f9a0870f2f426de0",
+      "layer": "style",
+      "overlayLevel": "L0"
+    },
+    {
+      "id": "styles/authentic-campus-daily",
+      "path": "styles/authentic-campus-daily.md",
+      "sha256": "e420825c9b48651c5a5f99065d8c82587e5841cfb93ba1342dad6c864581ed04",
+      "layer": "style",
+      "overlayLevel": "L1"
+    },
+    {
+      "id": "styles/city-night-walk",
+      "path": "styles/city-night-walk.md",
+      "sha256": "a542872fc73e92475e86d39a5bd7386019405bfcf50a66ad7f1b4103062bfd18",
+      "layer": "style",
+      "overlayLevel": "L0"
+    },
+    {
+      "id": "styles/event-live-energy",
+      "path": "styles/event-live-energy.md",
+      "sha256": "d52392c4790d9f571f166704e1acc8cf814ea8bba6ecf9a512011ddf8cc60c29",
+      "layer": "style",
+      "overlayLevel": "L1"
+    },
+    {
+      "id": "styles/food-street-warmth",
+      "path": "styles/food-street-warmth.md",
+      "sha256": "2edfee98320068b3e44016592f2447c10e574ed0bc8317fcf56a3c84e4c06631",
+      "layer": "style",
+      "overlayLevel": "L1"
+    },
+    {
+      "id": "styles/friends-gathering-candid",
+      "path": "styles/friends-gathering-candid.md",
+      "sha256": "ec8cb7bd9155e211c4e6b273e374680bd638dd62ab8712ac004d9f309aab2426",
+      "layer": "style",
+      "overlayLevel": "L1"
+    },
+    {
+      "id": "styles/knowledge-explainer-clean",
+      "path": "styles/knowledge-explainer-clean.md",
+      "sha256": "0cf2438c9141ee4f3d82b4d87cec005f57390413653c62ab3ff3fff34b6d8698",
+      "layer": "style",
+      "overlayLevel": "L3"
+    },
+    {
+      "id": "styles/outdoor-hiking-field",
+      "path": "styles/outdoor-hiking-field.md",
+      "sha256": "678088e40f259fa232553cae435a30e7ea08ea4e0547a3aaa95204906f8691f1",
+      "layer": "style",
+      "overlayLevel": "L1"
+    },
+    {
+      "id": "styles/portrait-biography-essay",
+      "path": "styles/portrait-biography-essay.md",
+      "sha256": "f9a731aa9edf8558247451c72db935d17a74bf033cdb755b6a01653c4a807b48",
+      "layer": "style",
+      "overlayLevel": "L2"
+    },
+    {
+      "id": "styles/solo-cozy-slowlife",
+      "path": "styles/solo-cozy-slowlife.md",
+      "sha256": "7a1133267e2720360a3a9dc5d4f889254558833f4122195a776102f030461407",
+      "layer": "style",
+      "overlayLevel": "L1"
+    },
+    {
+      "id": "styles/study-work-companion",
+      "path": "styles/study-work-companion.md",
+      "sha256": "6c0b14ec7b47a2a6866b4cfba84030ced3ad8150f88d4525f6b2ee6714b9b23f",
+      "layer": "style",
+      "overlayLevel": "L0"
+    },
+    {
+      "id": "styles/travel-documentary-cinematic",
+      "path": "styles/travel-documentary-cinematic.md",
+      "sha256": "0ab1db962e3084f5026fcada8b9d20c0264dc5243984ddf2f1b0637602ece75d",
+      "layer": "style",
+      "overlayLevel": "L2"
+    },
+    {
+      "id": "modules/openfilm-motion-dictionary",
+      "path": "modules/openfilm-motion-dictionary.md",
+      "sha256": "fc2f7026fd895d838822bab40b172046a2b7057a994b93b7b529724f7cb87677",
+      "layer": "module",
+      "overlayLevel": "L3"
+    },
+    {
+      "id": "modules/reference-style-learner",
+      "path": "modules/reference-style-learner.md",
+      "sha256": "44a5262e72aed0211ab5d9b71f689f143629f09c7fff06fe844336b606ed3200",
+      "layer": "module",
+      "overlayLevel": "L1"
+    },
+    {
+      "id": "modules/supplemental-broll-prompting",
+      "path": "modules/supplemental-broll-prompting.md",
+      "sha256": "7bbfb9e23a4393ca82c49eb77045bd490cf0f710039f465350afc78727e806c6",
+      "layer": "module",
+      "overlayLevel": "L2"
+    },
+    {
+      "id": "modules/visual-continuity-bible",
+      "path": "modules/visual-continuity-bible.md",
+      "sha256": "c6e8a4d16730d8f1ca30521d4f24ad66e447c101e85a672a12c9be45dd7661ff",
+      "layer": "module",
+      "overlayLevel": "L2"
+    }
+  ]
+}

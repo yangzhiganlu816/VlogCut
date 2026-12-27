@@ -1,0 +1,125 @@
+{
+  "fixtureId": "travel_short",
+  "genreLabel": "旅行短片",
+  "userPrompt": "周末去海边和老街玩了一圈，拍了不少风景和走路的片段，有的镜头有点重复，还有几段海浪声很好听。帮我剪一个一分多钟的旅行短片，有空间感和呼吸感，别剪得太碎。",
+  "projectConfig": {
+    "width": 1280,
+    "height": 720,
+    "fps": 30,
+    "aspectRatio": "16:9",
+    "targetDurationSec": 25,
+    "hasAuthorizedMusic": false,
+    "platform": "bilibili"
+  },
+  "expectedKnowledgeRefs": [
+    "creators/travel-landscape-craft",
+    "storytelling/establishing-shot",
+    "sound/j-cut-and-l-cut",
+    "pacing/breathing-room"
+  ],
+  "syntheticMediaPlan": {
+    "assets": [
+      {
+        "filename": "coast_panorama_wide.mp4",
+        "kind": "video",
+        "durationSec": 7,
+        "width": 320,
+        "height": 180,
+        "fps": 15,
+        "visualPattern": "coast_wide",
+        "audioPattern": "surf_ambience",
+        "notes": "Wide coastal establishing shot with surf ambience"
+      },
+      {
+        "filename": "oldstreet_walk_a.mp4",
+        "kind": "video",
+        "durationSec": 8,
+        "width": 320,
+        "height": 180,
+        "fps": 15,
+        "visualPattern": "street_walk",
+        "audioPattern": "street_footsteps",
+        "notes": "Old street walking take containing two distinct moments; overlap trap target"
+      },
+      {
+        "filename": "harbor_coffee_detail.mp4",
+        "kind": "video",
+        "durationSec": 5,
+        "width": 320,
+        "height": 180,
+        "fps": 15,
+        "visualPattern": "coffee_cup_detail",
+        "audioPattern": "cafe_ambience",
+        "notes": "Close-up detail shot breaking medium-scale monotony"
+      },
+      {
+        "filename": "coast_dusk_closing.mp4",
+        "kind": "video",
+        "durationSec": 7,
+        "width": 320,
+        "height": 180,
+        "fps": 15,
+        "visualPattern": "coast_dusk",
+        "audioPattern": "surf_ambience",
+        "notes": "Wide dusk closing shot with natural breathing room"
+      }
+    ],
+    "scenes": []
+  },
+  "transcripts": [],
+  "materialTraps": [
+    {
+      "trapId": "travel_repeated_span_overlap",
+      "kind": "repeated_span",
+      "assetFile": "oldstreet_walk_a.mp4",
+      "rangeMs": [1500, 4000],
+      "expectedDetector": "craft.analyze",
+      "expectedCodeOrRule": "repeated_info (>400ms same-asset overlap)",
+      "resolutionAction": "Detect >400ms overlap on oldstreet_walk_a.mp4 and keep non-overlapping spans only."
+    },
+    {
+      "trapId": "travel_mechanical_pacing_and_scale_monotony",
+      "kind": "mechanical_pacing",
+      "assetFile": "oldstreet_walk_a.mp4",
+      "rangeMs": [0, 8000],
+      "expectedDetector": "craft.analyze",
+      "expectedCodeOrRule": "no_breathing_room / scale_monotony",
+      "resolutionAction": "Vary shot durations and enforce wide -> medium -> close-up -> wide scale progression."
+    },
+    {
+      "trapId": "travel_jl_cut_surf_bridge",
+      "kind": "ambience_bridge_opportunity",
+      "assetFile": "coast_panorama_wide.mp4",
+      "rangeMs": [4500, 7000],
+      "expectedDetector": "craft.analyze / audio.design",
+      "expectedCodeOrRule": "jl_cut_opportunity / bridges",
+      "resolutionAction": "Bridge surf ambience cleanly into street footsteps without abrupt cut."
+    }
+  ],
+  "openFilmRequirement": {
+    "required": false,
+    "graphicsPolicy": "minimal_labels"
+  },
+  "expectedDirectorAssertions": {
+    "conceptCompare": {
+      "minConcepts": 2,
+      "expectedGraphicsPolicy": "minimal_labels",
+      "expectedAudioDirection": "ambience_bridge",
+      "forbidClicheRules": ["ppt_anim", "card_spam"]
+    },
+    "storyboard": {
+      "expectedComplexity": "standard",
+      "expectedSimplified": false,
+      "expectedRequiresUserGate": true,
+      "minScenes": 5
+    },
+    "craftIssuesExpected": ["repeated_info", "no_breathing_room", "scale_monotony", "jl_cut_opportunity"],
+    "audioIssuesExpected": [],
+    "reviewReworkLoop": {
+      "initialIssueDimensions": ["rhythm_mechanical"],
+      "subtractionRemovableElements": [],
+      "reworkAction": "adjust_clip_breathing_room_and_remove_duplicate_span",
+      "finalReviewMustPass": true
+    }
+  }
+}

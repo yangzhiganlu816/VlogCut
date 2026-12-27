@@ -1,0 +1,150 @@
+{
+  "fixtureId": "talking_head",
+  "genreLabel": "人物口播",
+  "userPrompt": "这是一段我对着镜头聊学习习惯的口播，中间有几个地方我卡壳重说了，还有一小段停顿忘了关麦有点安静，另外我配了几张现场照片和桌面空镜。帮我剪成流畅自然的口播视频，千万别把我原话的意思剪反了。",
+  "projectConfig": {
+    "width": 720,
+    "height": 1280,
+    "fps": 30,
+    "aspectRatio": "9:16",
+    "targetDurationSec": 22,
+    "hasAuthorizedMusic": false,
+    "platform": "douyin"
+  },
+  "expectedKnowledgeRefs": [
+    "creators/talking-head-doc-commercial",
+    "dialogue/dialogue-integrity",
+    "sound/layering-ducking-bridges"
+  ],
+  "syntheticMediaPlan": {
+    "assets": [
+      {
+        "filename": "host_speech_take1.mp4",
+        "kind": "video",
+        "durationSec": 14,
+        "width": 270,
+        "height": 480,
+        "fps": 15,
+        "visualPattern": "host_talk_main",
+        "audioPattern": "speech_retake_gap",
+        "notes": "Main talking-head clip with NG retake [3400..4800ms], protected negation [5200..9000ms], and 2200ms silence gap [9000..11200ms]"
+      },
+      {
+        "filename": "host_speech_closeup.mp4",
+        "kind": "video",
+        "durationSec": 6,
+        "width": 270,
+        "height": 480,
+        "fps": 15,
+        "visualPattern": "host_closeup",
+        "audioPattern": "speech_quiet",
+        "notes": "Lower-level close-up take for testing >=6dB volume_jump against main take"
+      },
+      {
+        "filename": "desk_notes_broll.mp4",
+        "kind": "video",
+        "durationSec": 5,
+        "width": 270,
+        "height": 480,
+        "fps": 15,
+        "visualPattern": "desk_notes",
+        "audioPattern": "room_low",
+        "notes": "Notebook B-roll covering focus topic"
+      },
+      {
+        "filename": "study_lamp_broll.mp4",
+        "kind": "video",
+        "durationSec": 4,
+        "width": 270,
+        "height": 480,
+        "fps": 15,
+        "visualPattern": "study_lamp",
+        "audioPattern": "room_low",
+        "notes": "Desk lamp B-roll covering rest/efficiency topic"
+      }
+    ],
+    "scenes": []
+  },
+  "transcripts": [
+    {
+      "assetFile": "host_speech_take1.mp4",
+      "segments": [
+        {
+          "startMs": 400,
+          "endMs": 3200,
+          "text": "很多人以为每天学十小时才有效"
+        },
+        {
+          "startMs": 3400,
+          "endMs": 4800,
+          "text": "呃不对重来"
+        },
+        {
+          "startMs": 5200,
+          "endMs": 9000,
+          "text": "其实并不是时间越长越好，关键是专注度"
+        },
+        {
+          "startMs": 11200,
+          "endMs": 13600,
+          "text": "如果缺少休息，反而效率更低"
+        }
+      ]
+    }
+  ],
+  "materialTraps": [
+    {
+      "trapId": "talking_head_ng_retake_and_negation",
+      "kind": "dialogue_negation_and_retake",
+      "assetFile": "host_speech_take1.mp4",
+      "rangeMs": [3400, 9000],
+      "expectedDetector": "selects.submit / craft.analyze",
+      "expectedCodeOrRule": "reject retake [3400..4800ms] & protect negation [5200..9000ms] against dialogue_cut_risk",
+      "resolutionAction": "Exclude retake [3400..4800ms] and protect negation clause '并不是时间越长越好'."
+    },
+    {
+      "trapId": "talking_head_silence_gap",
+      "kind": "silence_gap",
+      "assetFile": "host_speech_take1.mp4",
+      "rangeMs": [9000, 11200],
+      "expectedDetector": "audio.design",
+      "expectedCodeOrRule": "silence_gap (>1500ms)",
+      "resolutionAction": "Detect 2200ms silence gap between timeline clips and tighten or bridge cleanly."
+    },
+    {
+      "trapId": "talking_head_volume_jump",
+      "kind": "volume_jump",
+      "assetFile": "host_speech_closeup.mp4",
+      "rangeMs": [0, 6000],
+      "expectedDetector": "audio.design",
+      "expectedCodeOrRule": "volume_jump (>=6dB)",
+      "resolutionAction": "Normalize clip volume difference via edit.audio_only and re-inspect audio in Round 2."
+    }
+  ],
+  "openFilmRequirement": {
+    "required": false,
+    "graphicsPolicy": "none"
+  },
+  "expectedDirectorAssertions": {
+    "conceptCompare": {
+      "minConcepts": 2,
+      "expectedGraphicsPolicy": "none",
+      "expectedAudioDirection": "dialogue_first",
+      "forbidClicheRules": ["sticker_spam", "fake_tts"]
+    },
+    "storyboard": {
+      "expectedComplexity": "standard",
+      "expectedSimplified": false,
+      "expectedRequiresUserGate": true,
+      "minScenes": 5
+    },
+    "craftIssuesExpected": ["dialogue_cut_risk"],
+    "audioIssuesExpected": ["silence_gap", "volume_jump"],
+    "reviewReworkLoop": {
+      "initialIssueDimensions": ["sound_naturalness"],
+      "subtractionRemovableElements": [],
+      "reworkAction": "edit.audio_only_volume_normalize_and_close_gap",
+      "finalReviewMustPass": true
+    }
+  }
+}

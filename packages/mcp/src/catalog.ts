@@ -249,6 +249,16 @@ export class ToolCatalog {
       reject_technique: '拒手法',
       extract_authorized: '授权提风',
       recommend: '荐知识',
+      concepts: '方案对比',
+      direction: '剪法比较',
+      analyze: '专业分析',
+      design: '声音设计',
+      aesthetic: '审美审片',
+      rubric: '评分计算',
+      manage: '偏好管理',
+      create_editable: '可编场景',
+      update_overrides: '改写覆盖',
+      preview_frame: '单帧预览',
     };
     const names: Record<string, string> = {
       get_annotations: '审片查看',
@@ -307,7 +317,7 @@ export class ToolCatalog {
     const smartPage = (p: number) => smart.slice(p * SMART_PAGE_SIZE, (p + 1) * SMART_PAGE_SIZE);
     const prioritySmart = smart.filter(
       (row) =>
-        /^(director\.|evidence\.|inspect\.|selects\.|decisions\.|events\.|preferences\.|review\.|edit\.|shots\.|sequence\.|cuts\.|audio\.|knowledge\.|story\.|roughcut\.|vision\.|library\.|session\.|qa\.|export\.)/.test(
+        /^(director\.|evidence\.|inspect\.|selects\.|decisions\.|events\.|preferences\.|review\.|edit\.|shots\.|sequence\.|cuts\.|audio\.|knowledge\.|storyboard\.|scene\.|craft\.|story\.|roughcut\.|vision\.|library\.|session\.|qa\.|export\.)/.test(
           row.op,
         ),
     ).slice(0, 34);

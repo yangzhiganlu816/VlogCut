@@ -15,14 +15,21 @@ export function TranscriptPane() {
     [query, search] = useState('');
   const cursor = useEditorStore((s) => s.playhead),
     revision = useEditorStore((s) => s.revision);
+  const loadSeqRef = useRef(0);
+  const assetsSeqRef = useRef(0);
   const load = useCallback(
     async (offset = 0) => {
-      if (assetId) set(await call('transcript.search', { assetId, query, limit: 20, offset }));
+      if (!assetId) return;
+      const seq = ++loadSeqRef.current;
+      const r = await call('transcript.search', { assetId, query, limit: 20, offset });
+      if (seq === loadSeqRef.current && r !== null) set(r);
     },
     [assetId, call, query],
   );
   useEffect(() => {
+    const seq = ++assetsSeqRef.current;
     void call('library.assets', { limit: 200 }).then((r) => {
+      if (seq !== assetsSeqRef.current || !r) return;
       const files = r?.rows?.filter((a: any) => a.kind !== 'image') ?? [];
       setAssets(files);
       pick(files[0]?.assetId ?? '');
@@ -59,7 +66,7 @@ export function TranscriptPane() {
     }
   };
   const correct = async (segmentId: string, patch: object) => {
-    if (await call('transcript.correct', { assetId, segmentId, ...patch })) void load(data.offset);
+    if (await call('transcript.correct', { assetId, segmentId, ...patch })) void load(data?.offset ?? 0);
   };
   return (
     <div className="vc-ai vc-library">
@@ -81,13 +88,20 @@ export function TranscriptPane() {
               type="file"
               accept=".srt,.vtt,.json"
               onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (
-                  f &&
-                  (!data?.total || confirm('用文件替换当前素材的文稿？锁定句段将保留。')) &&
-                  (await call('transcript.import', { assetId, raw: await f.text(), source: 'file' }))
-                )
-                  void load();
+                const input = e.currentTarget;
+                const f = input.files?.[0];
+                try {
+                  if (
+                    f &&
+                    (!data?.total || confirm('用文件替换当前素材的文稿？锁定句段将保留。')) &&
+                    (await call('transcript.import', { assetId, raw: await f.text(), source: 'file' }))
+                  )
+                    void load();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : '读取文稿文件失败');
+                } finally {
+                  input.value = '';
+                }
               }}
             />
           </label>
@@ -115,7 +129,7 @@ export function TranscriptPane() {
                 <CloudAction
                   kind="audioTranscription"
                   taskId={t.taskId}
-                  args={{ assetId, terms: terms.split(/[,，]/).filter(Boolean) }}
+                  args={{ assetId, terms: terms.split(/[,，]/).map((s) => s.trim()).filter(Boolean) }}
                   onDone={() => void load()}
                 />
               </div>
@@ -125,18 +139,17 @@ export function TranscriptPane() {
           <label>
             <input type="checkbox" checked={padded} onChange={() => pad(!padded)} /> 剪除时两端各留 100 ms
           </label>
-          {!!data?.total && (
-            <button
-              onClick={() =>
-                plan(
-                  'subtitles',
-                  data.rows.filter((r: any) => r.mappings.length).map((r: any) => r.segmentId),
-                )
-              }
-            >
-              从本页已引用句段生成字幕
-            </button>
-          )}
+          {!!data?.total && (() => {
+            const mappedIds = data.rows.filter((r: any) => r.mappings.length).map((r: any) => r.segmentId);
+            return (
+              <button
+                disabled={!mappedIds.length}
+                onClick={() => plan('subtitles', mappedIds)}
+              >
+                从本页已引用句段生成字幕
+              </button>
+            );
+          })()}
           {edit && (
             <div className="vc-block">
               预演 · {edit.before}s → {edit.after}s <small>{edit.affectedTracks.join('、')}</small>
@@ -183,7 +196,7 @@ export function TranscriptPane() {
                   disabled={r.locked}
                   onClick={() => {
                     const text = prompt('校正文稿（原逐词时间将失效）', r.text);
-                    if (text) void correct(r.segmentId, { text });
+                    if (text !== null && text.trim() && text !== r.text) void correct(r.segmentId, { text: text.trim() });
                   }}
                 >
                   校正
@@ -242,11 +255,11 @@ export function StylePane({ profiles, refresh }: { profiles: any[]; refresh: () 
   const [learning, setLearning] = useState<any>();
   const [authIds, setAuthIds] = useState('');
   useEffect(() => {
-    if (profile?.id) {
-      void call('style.dna', { styleId: profile.id }).then((d) => {
-        if (d?.learningConfig) setLearning(d.learningConfig);
-      });
-    }
+    let alive = true;
+    void call('style.dna', profile?.id ? { styleId: profile.id } : {}, false, { keepError: true, silentError: true }).then((d) => {
+      if (alive && d?.learningConfig) setLearning(d.learningConfig);
+    });
+    return () => { alive = false; };
   }, [profile?.id, call]);
   return (
     <div className="vc-block">
@@ -308,6 +321,8 @@ export function StylePane({ profiles, refresh }: { profiles: any[]; refresh: () 
           onClick={() => {
             set(null);
             setName('');
+            reference('');
+            setAuthIds('');
             rhythm(50);
           }}
         >
@@ -344,6 +359,9 @@ export function StylePane({ profiles, refresh }: { profiles: any[]; refresh: () 
               onClick={async () => {
                 if (confirm('删除档案及反馈记录？') && (await call('style.delete', { styleId: profile.id }))) {
                   set(null);
+                  setName('');
+                  reference('');
+                  setAuthIds('');
                   refresh();
                 }
               }}
@@ -359,7 +377,7 @@ export function StylePane({ profiles, refresh }: { profiles: any[]; refresh: () 
   );
 }
 export function PartialEditPane({ close }: { close: () => void }) {
-  const { project, call, error, setError } = useWorkbench();
+  const { project, call, error, setError, notice, setNotice } = useWorkbench();
   const timeRange = useEditorStore((s) => s.timeRange);
   const selectedClipIds = useEditorStore((s) => s.selectedClipIds);
   const revision = useEditorStore((s) => s.revision);
@@ -368,6 +386,11 @@ export function PartialEditPane({ close }: { close: () => void }) {
   const [lookPreset, setLookPreset] = useState('natural_clean');
   const [preview, setPreview] = useState<any>();
   const [busy, setBusy] = useState(false);
+
+  const scopeKey = `${selectedClipIds.join(',')}|${timeRange ? `${Math.round(timeRange.start * 1000)}-${Math.round(timeRange.end * 1000)}` : ''}`;
+  useEffect(() => {
+    setPreview(null);
+  }, [mode, volume, lookPreset, scopeKey]);
 
   const scope = {
     ...(selectedClipIds.length ? { clipIds: selectedClipIds } : {}),
@@ -414,7 +437,7 @@ export function PartialEditPane({ close }: { close: () => void }) {
   const copyTask = () => {
     const payload = JSON.stringify({ projectId: project, mode, scope, expectedRevision: revision }, null, 2);
     void navigator.clipboard.writeText(`请针对以下局部范围进行修改，不要重写整条工程：\n${payload}`).then(
-      () => setError('已复制局部重剪任务给 Agent'),
+      () => { setError(''); setNotice('已复制局部重剪任务给 Agent'); },
       () => setError(payload),
     );
   };
@@ -476,6 +499,7 @@ export function PartialEditPane({ close }: { close: () => void }) {
         </div>
       )}
       {error && <div className="vc-error">{error}</div>}
+      {notice && !error && <div className="vc-notice">{notice}</div>}
     </div>
   );
 }
@@ -572,9 +596,13 @@ export function QAPane({ close, refreshTick = 0 }: { close: () => void; refreshT
   }, [project, loadReview]);
   const inspect = async (offset = 0) => {
     wait(true);
-    set(await call('qa.inspect', { output: out || undefined, limit: 20, offset }));
-    await loadReview({ planId: reviewData?.planId });
-    wait(false);
+    try {
+      const r = await call('qa.inspect', { output: out || undefined, limit: 20, offset });
+      if (r) set(r);
+      await loadReview({ planId: reviewData?.planId });
+    } finally {
+      wait(false);
+    }
   };
   const markIssue = async (iss: any, status: 'resolved' | 'ignored' | 'intentional') => {
     wait(true);
@@ -644,9 +672,9 @@ export function QAPane({ close, refreshTick = 0 }: { close: () => void; refreshT
                 {iss.observation}
               </button>
               <div className="vc-row">
-                <button onClick={() => void markIssue(iss, 'resolved')}>已解决</button>
-                <button onClick={() => void markIssue(iss, 'intentional')}>保留意图</button>
-                <button onClick={() => void markIssue(iss, 'ignored')}>忽略</button>
+                <button disabled={busy} onClick={() => void markIssue(iss, 'resolved')}>已解决</button>
+                <button disabled={busy} onClick={() => void markIssue(iss, 'intentional')}>保留意图</button>
+                <button disabled={busy} onClick={() => void markIssue(iss, 'ignored')}>忽略</button>
               </div>
             </div>
           ))}
@@ -674,7 +702,7 @@ export function QAPane({ close, refreshTick = 0 }: { close: () => void; refreshT
         </button>
       ))}
       {report?.frames?.map((f: any) => (
-        <img key={f.time} src={`/api/projects/${project}/files/${f.image}`} alt={time(f.time * 1000)} />
+        <img key={f.time} src={`/api/projects/${encodeURIComponent(project)}/files/${String(f.image).replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/')}`} alt={time(f.time * 1000)} />
       ))}
     </div>
   );

@@ -1,7 +1,7 @@
 import {prioritizeRender} from './perception/runtime.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AudioEqPreset, Clip, ExportOptions, LoudnessTarget, ProjectDocument } from '@vlogcut/core';
+import type { AudioEqPreset, Clip, ExportOptions, LoudnessTarget, ProjectDocument, VideoEncoderMode } from '@vlogcut/core';
 import {
   buildPiecewiseKeyframeExpr,
   evaluateClipTransformAt,
@@ -9,12 +9,14 @@ import {
   gradeSpans,
   sampleClipKeyframeValues,
   splitKaraokeTokens,
+  wrapCjkSubtitle,
 } from '@vlogcut/core';
+import { resolveProjectCacheDir } from './cache-dir.js';
 import { execBinary, getFfmpegPath } from './ffmpeg.js';
 import { buildVideoEncoderArgs, detectGpuCapabilities } from './gpu.js';
 import { probeMedia } from './probe.js';
 import { getProxyStatus } from './proxy.js';
-import { planPreviewBlocks, type PreviewRenderTimings } from './preview-cache.js';
+import { planPreviewBlocks, planSmartRenderBlocks, type PreviewRenderTimings } from './preview-cache.js';
 import { HeadlessSceneRenderer, type RasterizedSceneSequence } from './scene-rasterizer.js';
 
 function eqFilterForPreset(preset?: AudioEqPreset): string | null {
@@ -305,7 +307,18 @@ export function buildAssFileContent(doc: ProjectDocument, targetW: number, targe
         })
         .join('');
     } else {
-      bodyAss = escapeAssText(primaryLine);
+      const shouldAutoWrap =
+        !t.noAutoWrap &&
+        !primaryLine.includes('\n') &&
+        (clip.type === 'subtitle' || t.presetId === 'subtitle-pill-cn');
+      if (shouldAutoWrap) {
+        const usableW = Math.max(240, boxWidth - sidePadding * 2);
+        const charAdvance = Math.max(12, fontSize + Math.max(0, (t.letterSpacing ?? 0) * scaleX));
+        const maxUnits = Math.max(12, Math.min(28, Math.floor((usableW / charAdvance) * 0.94)));
+        bodyAss = escapeAssText(wrapCjkSubtitle(primaryLine, maxUnits));
+      } else {
+        bodyAss = escapeAssText(primaryLine);
+      }
     }
 
     if (secondaryLine) {
@@ -401,6 +414,223 @@ function sliceDocForBlock(doc: ProjectDocument, startSec: number, endSec: number
   };
 }
 
+interface InternalRenderOptions extends ExportOptions {
+  _mode?: 'full' | 'video-only';
+  _forcedDurationSec?: number;
+  _forcedFrameCount?: number;
+}
+
+function sliceVisualDocForBlock(doc: ProjectDocument, startSec: number, endSec: number): ProjectDocument {
+  const sliced = sliceDocForBlock(doc, startSec, endSec);
+  return {
+    ...sliced,
+    tracks: sliced.tracks
+      .filter((t) => t.kind !== 'audio')
+      .map((t) => ({
+        ...t,
+        clips: t.clips.filter((c) => c.type !== 'audio'),
+      })),
+  };
+}
+
+function appendAudioFilterGraph(params: {
+  audioClips: Array<{ clip: Clip; fromVideo: boolean }>;
+  audioInputIdx: Map<string, number>;
+  totalDuration: number;
+  loudnessTarget?: LoudnessTarget;
+  seek: (clip: Clip) => number;
+  args: string[];
+  nextInput: number;
+  filterParts: string[];
+}): number {
+  const { audioClips, audioInputIdx, totalDuration, loudnessTarget, seek, args, filterParts } = params;
+  let nextInput = params.nextInput;
+  const audioLabels: string[] = [];
+  const voices: string[] = [];
+  const music: string[] = [];
+
+  audioClips.forEach((item, idx) => {
+    const inIdx = audioInputIdx.get(item.clip.id);
+    if (inIdx === undefined) return;
+    const c = item.clip;
+    const aChain: string[] = [
+      `atrim=start=${(c.inPoint - seek(c)).toFixed(3)}:end=${(c.outPoint - seek(c)).toFixed(3)}`,
+      'asetpts=PTS-STARTPTS',
+      'aresample=44100',
+    ];
+    if (c.reverse) aChain.push('areverse');
+    if (Math.abs(c.speed - 1) > 0.001) aChain.push(buildAtempoChain(c.speed));
+    aChain.push(`apad,atrim=duration=${c.duration.toFixed(3)}`);
+    const eq = eqFilterForPreset(c.audioEq);
+    if (eq) aChain.push(eq);
+    if (c.audioAutomation && c.audioAutomation.length >= 2) {
+      const sortedPts = [...c.audioAutomation]
+        .sort((a, b) => a.time - b.time)
+        .map((p) => ({ t: Math.max(0, p.time), v: Math.max(0, Math.min(2, p.volume * c.volume)) }));
+      const volExpr = buildPiecewiseKeyframeExpr(sortedPts, 't', 3);
+      aChain.push(`volume='${volExpr}':eval=frame`);
+    } else if (Math.abs(c.volume - 1) > 0.001) {
+      aChain.push(`volume=${c.volume.toFixed(3)}`);
+    }
+    if (c.fadeIn && c.fadeIn > 0) aChain.push(`afade=t=in:st=0:d=${c.fadeIn.toFixed(3)}`);
+    if (c.fadeOut && c.fadeOut > 0 && c.duration > c.fadeOut) {
+      aChain.push(`afade=t=out:st=${(c.duration - c.fadeOut).toFixed(3)}:d=${c.fadeOut.toFixed(3)}`);
+    }
+    const delayMs = Math.max(0, Math.round(c.at * 1000));
+    const label = `aud${idx}`;
+    if (delayMs > 0) {
+      // Prepend explicit silence instead of adelay: FFmpeg 9.1 stalls its filter/muxer
+      // scheduler at the delayed clip boundary when adelay>0 combines with trim/tpad/enable.
+      const delaySec = (delayMs / 1000).toFixed(3);
+      const rawLabel = `audraw${idx}`;
+      const silLabel = `audsil${idx}`;
+      aChain.push('aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo');
+      filterParts.push(`[${inIdx}:a]${aChain.join(',')}[${rawLabel}]`);
+      filterParts.push(`anullsrc=r=44100:cl=stereo:d=${delaySec}[${silLabel}]`);
+      filterParts.push(`[${silLabel}][${rawLabel}]concat=n=2:v=0:a=1[${label}]`);
+    } else {
+      filterParts.push(`[${inIdx}:a]${aChain.join(',')}[${label}]`);
+    }
+    const bus =
+      c.audioEq === 'auto-duck'
+        ? music
+        : c.audioEq === 'clear-voice' || c.audioEq === 'voice-denoise' || c.audioEq === 'podcast'
+        ? voices
+        : audioLabels;
+    bus.push(`[${label}]`);
+  });
+
+  if (voices.length && music.length) {
+    // 先对齐、补齐对白，避免最后一句结束时侧链提前截断背景音乐。
+    const mix = (sources: string[]) =>
+      sources.join('') +
+      (sources.length === 1 ? 'anull' : 'amix=inputs=' + sources.length + ':duration=longest:normalize=0');
+    filterParts.push(mix(voices) + ',apad=whole_dur=' + totalDuration.toFixed(3) + ',asplit=2[voice][key]');
+    filterParts.push(mix(music) + '[music]');
+    filterParts.push('[music][key]sidechaincompress=threshold=0.025:ratio=6:attack=20:release=350[ducked]');
+    audioLabels.push('[voice]', '[ducked]');
+  } else {
+    audioLabels.push(...voices, ...music);
+  }
+  const loud = loudnessFilter(loudnessTarget);
+  const loudSuffix = loud ? `,${loud}` : '';
+
+  if (audioLabels.length === 0) {
+    // Silent base track so output MP4 always has clean audio stream
+    args.push('-f', 'lavfi', '-i', `anullsrc=channel_layout=stereo:sample_rate=44100:d=${totalDuration.toFixed(3)}`);
+    const silentIdx = nextInput++;
+    filterParts.push(`[${silentIdx}:a]anull[aout]`);
+  } else if (audioLabels.length === 1) {
+    filterParts.push(`${audioLabels[0]}apad=whole_dur=${totalDuration.toFixed(3)}${loudSuffix}[aout]`);
+  } else {
+    filterParts.push(
+      `${audioLabels.join('')}amix=inputs=${audioLabels.length}:duration=longest:normalize=0,apad=whole_dur=${totalDuration.toFixed(3)}${loudSuffix}[aout]`
+    );
+  }
+  return nextInput;
+}
+
+async function muxSmartVideoWithAudio(
+  projectDir: string,
+  doc: ProjectDocument,
+  concatVideoPath: string,
+  outPath: string,
+  totalDuration: number,
+  options: ExportOptions,
+): Promise<void> {
+  const reversed = [...doc.tracks].reverse();
+  const audioClips: Array<{ clip: Clip; fromVideo: boolean }> = [];
+  for (const track of reversed) {
+    for (const clip of track.clips) {
+      if (clip.disabled) continue;
+      if (
+        !track.hidden &&
+        !track.muted &&
+        !clip.muted &&
+        (clip.volume > 0 || Boolean(clip.audioAutomation?.some((p) => p.volume > 0))) &&
+        (clip.type === 'audio' || clip.type === 'video') &&
+        clip.src
+      ) {
+        const abs = resolveInsideProject(projectDir, clip.src, 'Media');
+        if (fs.existsSync(abs)) {
+          audioClips.push({ clip, fromVideo: clip.type === 'video' });
+        }
+      }
+    }
+  }
+
+  const uniqueSources = new Set<string>();
+  for (const a of audioClips) if (a.clip.src) uniqueSources.add(a.clip.src);
+  const probeCache = new Map<string, { hasAudio: boolean }>();
+  for (const rel of uniqueSources) {
+    try {
+      const origAbs = resolveInsideProject(projectDir, rel, 'Media');
+      const info = await probeMedia(origAbs, rel);
+      probeCache.set(rel, { hasAudio: Boolean(info.hasAudio) });
+    } catch {
+      probeCache.set(rel, { hasAudio: false });
+    }
+  }
+
+  const args: string[] = ['-y', '-v', 'error', '-i', concatVideoPath];
+  const audioInputIdx = new Map<string, number>();
+  let nextInput = 1;
+  const seek = (clip: Clip) =>
+    clip.type === 'video' && !clip.reverse && (clip.shotGroup || clip.inPoint >= 0.25) ? clip.inPoint : 0;
+  const inputOptions = (clip: Clip) => {
+    const s = seek(clip);
+    return s > 0 || clip.shotGroup
+      ? ['-threads', '2', '-ss', s.toFixed(3), '-t', (clip.outPoint - s + 0.1).toFixed(3)]
+      : [];
+  };
+
+  for (const item of audioClips) {
+    const info = probeCache.get(item.clip.src!);
+    if (!info?.hasAudio) continue;
+    const abs = resolveInsideProject(projectDir, item.clip.src!, 'Media');
+    args.push(...inputOptions(item.clip), '-i', abs);
+    audioInputIdx.set(item.clip.id, nextInput++);
+  }
+
+  const filterParts: string[] = [];
+  appendAudioFilterGraph({
+    audioClips,
+    audioInputIdx,
+    totalDuration,
+    loudnessTarget: options.loudnessTarget,
+    seek,
+    args,
+    nextInput,
+    filterParts,
+  });
+
+  const res = await execBinary(getFfmpegPath(), [
+    ...args,
+    '-filter_complex_threads',
+    '4',
+    '-filter_complex',
+    filterParts.join(';'),
+    '-map',
+    '0:v:0',
+    '-map',
+    '[aout]',
+    '-t',
+    totalDuration.toFixed(3),
+    '-c:v',
+    'copy',
+    '-c:a',
+    'aac',
+    '-b:a',
+    options.fastPreview ? '128k' : '192k',
+    '-movflags',
+    '+faststart',
+    outPath,
+  ]);
+  if (res.code !== 0 || !fs.existsSync(outPath)) {
+    throw new Error(`Smart render audio mux failed (code ${res.code}): ${res.stderr.slice(-800)}`);
+  }
+}
+
 async function renderInternal(
   projectDir: string,
   doc: ProjectDocument,
@@ -415,7 +645,7 @@ async function renderInternal(
   const crf = options.crf ?? 20;
 
   const exportsDir = path.join(projectDir, 'exports');
-  const cacheDir = path.join(projectDir, '.vlogcut', 'cache');
+  const cacheDir = resolveProjectCacheDir(projectDir);
   fs.mkdirSync(exportsDir, { recursive: true });
   fs.mkdirSync(cacheDir, { recursive: true });
 
@@ -532,16 +762,145 @@ async function renderInternal(
     }
   }
 
+  if (!options.useBlockCache && !options.useInOutRange && options.smartRender !== false) {
+    const gpu = await detectGpuCapabilities();
+    const encPlan = buildVideoEncoderArgs(options.encoder ?? 'auto', crf, gpu, Boolean(options.fastPreview));
+    const cacheCheckStart = Date.now();
+    const blocks = await planSmartRenderBlocks(projectDir, doc, {
+      width,
+      height,
+      fps,
+      crf,
+      encoder: encPlan.encoderUsed,
+      fastPreview: Boolean(options.fastPreview),
+      preferProxy: Boolean(options.preferProxy),
+    });
+    const cacheCheckMs = Date.now() - cacheCheckStart;
+    if (blocks.length >= 2) {
+      let cacheHits = 0;
+      let cacheMisses = 0;
+      let encodeMs = 0;
+      let usedProxies = 0;
+      let fallbackNeeded = false;
+      const totalDuration = Math.max(0.1, getProjectDuration(doc));
+
+      onProgress?.(4, `Smart Render：检测到 ${blocks.length} 个独立视觉分段...`);
+      for (let bi = 0; bi < blocks.length; bi++) {
+        const block = blocks[bi]!;
+        if (block.cached) {
+          cacheHits++;
+          onProgress?.(Math.min(84, Math.floor(6 + (78 * (bi + 1)) / blocks.length)), `命中缓存分段 ${bi + 1}/${blocks.length}`);
+          continue;
+        }
+        cacheMisses++;
+        const startFrame = Math.round(block.startSec * fps);
+        const endFrame = Math.round(block.endSec * fps);
+        const frameCount = Math.max(1, endFrame - startFrame);
+        const exactDur = frameCount / fps;
+        const blockDoc = sliceVisualDocForBlock(doc, block.startSec, block.endSec);
+        const tmpBlock = `${block.cachePath}.${process.pid}.${Date.now().toString(36)}.tmp.mp4`;
+        const encStart = Date.now();
+        onProgress?.(
+          Math.min(82, Math.floor(6 + (76 * bi) / blocks.length)),
+          `Smart Render：编码变更分段 ${bi + 1}/${blocks.length} (${encPlan.encoderUsed})...`,
+        );
+        const r = await renderSinglePass(projectDir, blockDoc, {
+          ...options,
+          encoder: encPlan.encoderUsed as VideoEncoderMode,
+          outputPath: tmpBlock,
+          useBlockCache: false,
+          smartRender: false,
+          _mode: 'video-only',
+          _forcedDurationSec: exactDur,
+          _forcedFrameCount: frameCount,
+        });
+        encodeMs += Date.now() - encStart;
+        usedProxies += r.timings?.usedProxies ?? 0;
+        if (r.encoderUsed !== encPlan.encoderUsed) {
+          fs.rmSync(r.outputPath, { force: true });
+          fallbackNeeded = true;
+          break;
+        }
+        if (!fs.existsSync(block.cachePath)) fs.renameSync(r.outputPath, block.cachePath);
+        else fs.rmSync(r.outputPath, { force: true });
+      }
+
+      if (!fallbackNeeded) {
+        const concatStart = Date.now();
+        const tag = `${process.pid}_${Date.now().toString(36)}`;
+        const listPath = path.join(cacheDir, `smart_concat_${tag}.txt`);
+        const tmpConcatVideo = path.join(cacheDir, `smart_video_${tag}.mp4`);
+        fs.writeFileSync(
+          listPath,
+          blocks.map((b) => `file '${b.cachePath.replace(/'/g, "'\\''")}'`).join('\n'),
+          'utf8',
+        );
+        try {
+          onProgress?.(88, `Smart Render：无损拼接 ${blocks.length} 段视频流 (${cacheHits} 命中 / ${cacheMisses} 重编)...`);
+          const cRes = await execBinary(getFfmpegPath(), [
+            '-y',
+            '-v',
+            'error',
+            '-f',
+            'concat',
+            '-safe',
+            '0',
+            '-i',
+            listPath,
+            '-c:v',
+            'copy',
+            '-an',
+            tmpConcatVideo,
+          ]);
+          if (cRes.code !== 0 || !fs.existsSync(tmpConcatVideo)) {
+            throw new Error(`Smart render video concat failed: ${cRes.stderr.slice(-400)}`);
+          }
+          onProgress?.(93, 'Smart Render：全片音频混音与响度标准化封装...');
+          await muxSmartVideoWithAudio(projectDir, doc, tmpConcatVideo, outPath, totalDuration, options);
+        } finally {
+          fs.rmSync(listPath, { force: true });
+          fs.rmSync(tmpConcatVideo, { force: true });
+        }
+        const concatMs = Date.now() - concatStart;
+        const totalMs = Date.now() - tStart;
+        const encoderUsed = cacheMisses === 0 ? `${encPlan.encoderUsed} (cached)` : encPlan.encoderUsed;
+        onProgress?.(100, `Smart Render 导出完成 (${encoderUsed}, 命中 ${cacheHits}/${blocks.length} 段, ${(totalMs / 1000).toFixed(1)}s)`);
+        return {
+          outputPath: outPath,
+          duration: Number(totalDuration.toFixed(3)),
+          width,
+          height,
+          fps,
+          encoderUsed,
+          gpuName: gpu.detectedGpu,
+          elapsedMs: totalMs,
+          timings: {
+            openAndValidateMs: 0,
+            probeMs: 0,
+            cacheCheckMs,
+            encodeMs,
+            concatMs,
+            totalMs,
+            cacheHits,
+            cacheMisses,
+            usedProxies,
+          },
+        };
+      }
+    }
+  }
+
   return renderSinglePass(projectDir, doc, { ...options, outputPath: outPath }, onProgress);
 }
 
 async function renderSinglePass(
   projectDir: string,
   doc: ProjectDocument,
-  options: ExportOptions = {},
+  options: InternalRenderOptions = {},
   onProgress?: (percent: number, message?: string) => void
 ): Promise<RenderResult> {
   const tOpen = Date.now();
+  const videoOnly = options._mode === 'video-only';
   const width = options.width ?? doc.width;
   const height = options.height ?? doc.height;
   const fps = options.fps ?? doc.fps ?? 30;
@@ -549,9 +908,11 @@ async function renderSinglePass(
   const scaleX = width / Math.max(1, doc.width);
   const scaleY = height / Math.max(1, doc.height);
 
-  const totalDuration = Math.max(0.1, getProjectDuration(doc));
+  const totalDuration = options._forcedDurationSec
+    ? Math.max(0.1, options._forcedDurationSec)
+    : Math.max(0.1, getProjectDuration(doc));
   const exportsDir = path.join(projectDir, 'exports');
-  const cacheDir = path.join(projectDir, '.vlogcut', 'cache');
+  const cacheDir = resolveProjectCacheDir(projectDir);
   fs.mkdirSync(exportsDir, { recursive: true });
   fs.mkdirSync(cacheDir, { recursive: true });
 
@@ -565,8 +926,13 @@ async function renderSinglePass(
       );
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
 
-  // Collect visual and audio clips in stack order (bottom track first -> top track last)
-  const orderedTracks = [...doc.tracks].reverse();
+  // Collect visual and audio clips in stack order (bottom track first -> top track last).
+  // Keep non-overlay video/image tracks underneath overlay/scene tracks so dynamic scenes remain visible.
+  const reversed = [...doc.tracks].reverse();
+  const orderedTracks = [
+    ...reversed.filter((t) => t.kind !== 'overlay'),
+    ...reversed.filter((t) => t.kind === 'overlay'),
+  ];
   const visualClips: Clip[] = [];
   const trackByClip = new Map<string, string>();
   const audioClips: Array<{ clip: Clip; fromVideo: boolean }> = [];
@@ -588,6 +954,7 @@ async function renderSinglePass(
         hasSubtitles = true;
       }
       if (
+        !videoOnly &&
         !track.hidden &&
         !track.muted &&
         !clip.muted &&
@@ -993,71 +1360,18 @@ async function renderSinglePass(
   // Ensure final pixel format
   filterParts.push(`[${lastVideoLabel}]format=yuv420p[vout]`);
 
-  // Audio graph
-  const audioLabels: string[] = [];
-  const voices: string[] = [];
-  const music: string[] = [];
-  audioClips.forEach((item, idx) => {
-    const inIdx = audioInputIdx.get(item.clip.id);
-    if (inIdx === undefined) return;
-    const c = item.clip;
-    const aChain: string[] = [
-      `atrim=start=${(c.inPoint-seek(c)).toFixed(3)}:end=${(c.outPoint-seek(c)).toFixed(3)}`,
-      'asetpts=PTS-STARTPTS',
-      'aresample=44100',
-    ];
-    if (c.reverse) aChain.push('areverse');
-    if (Math.abs(c.speed - 1) > 0.001) aChain.push(buildAtempoChain(c.speed));
-    aChain.push(`apad,atrim=duration=${c.duration.toFixed(3)}`);
-    const eq = eqFilterForPreset(c.audioEq);
-    if (eq) aChain.push(eq);
-    if (c.audioAutomation && c.audioAutomation.length >= 2) {
-      const sortedPts = [...c.audioAutomation]
-        .sort((a, b) => a.time - b.time)
-        .map((p) => ({ t: Math.max(0, p.time), v: Math.max(0, Math.min(2, p.volume * c.volume)) }));
-      const volExpr = buildPiecewiseKeyframeExpr(sortedPts, 't', 3);
-      aChain.push(`volume='${volExpr}':eval=frame`);
-    } else if (Math.abs(c.volume - 1) > 0.001) {
-      aChain.push(`volume=${c.volume.toFixed(3)}`);
-    }
-    if (c.fadeIn && c.fadeIn > 0) aChain.push(`afade=t=in:st=0:d=${c.fadeIn.toFixed(3)}`);
-    if (c.fadeOut && c.fadeOut > 0 && c.duration > c.fadeOut) {
-      aChain.push(`afade=t=out:st=${(c.duration - c.fadeOut).toFixed(3)}:d=${c.fadeOut.toFixed(3)}`);
-    }
-    const delayMs = Math.max(0, Math.round(c.at * 1000));
-    aChain.push(`adelay=${delayMs}|${delayMs}`);
-    const label = `aud${idx}`;
-    filterParts.push(`[${inIdx}:a]${aChain.join(',')}[${label}]`);
-    const bus = c.audioEq === 'auto-duck' ? music :
-      (c.audioEq === 'clear-voice' || c.audioEq === 'voice-denoise' || c.audioEq === 'podcast') ? voices : audioLabels;
-    bus.push(`[${label}]`);
-  });
-
-  if (voices.length && music.length) {
-    // 先对齐、补齐对白，避免最后一句结束时侧链提前截断背景音乐。
-    const mix = (sources: string[]) => sources.join('') + (sources.length === 1 ? 'anull' :
-      'amix=inputs=' + sources.length + ':duration=longest:normalize=0');
-    filterParts.push(mix(voices) + ',apad=whole_dur=' + totalDuration.toFixed(3) + ',asplit=2[voice][key]');
-    filterParts.push(mix(music) + '[music]');
-    filterParts.push('[music][key]sidechaincompress=threshold=0.025:ratio=6:attack=20:release=350[ducked]');
-    audioLabels.push('[voice]', '[ducked]');
-  } else {
-    audioLabels.push(...voices, ...music);
-  }
-  const loud = loudnessFilter(options.loudnessTarget);
-  const loudSuffix = loud ? `,${loud}` : '';
-
-  if (audioLabels.length === 0) {
-    // Silent base track so output MP4 always has clean audio stream
-    args.push('-f', 'lavfi', '-i', `anullsrc=channel_layout=stereo:sample_rate=44100:d=${totalDuration.toFixed(3)}`);
-    const silentIdx = nextInput++;
-    filterParts.push(`[${silentIdx}:a]anull[aout]`);
-  } else if (audioLabels.length === 1) {
-    filterParts.push(`${audioLabels[0]}apad=whole_dur=${totalDuration.toFixed(3)}${loudSuffix}[aout]`);
-  } else {
-    filterParts.push(
-      `${audioLabels.join('')}amix=inputs=${audioLabels.length}:duration=longest:normalize=0,apad=whole_dur=${totalDuration.toFixed(3)}${loudSuffix}[aout]`
-    );
+  // Audio graph (skipped for video-only smart-render blocks)
+  if (!videoOnly) {
+    nextInput = appendAudioFilterGraph({
+      audioClips,
+      audioInputIdx,
+      totalDuration,
+      loudnessTarget: options.loudnessTarget,
+      seek,
+      args,
+      nextInput,
+      filterParts,
+    });
   }
 
   const useRange = Boolean(options.useInOutRange && doc.inOutRange);
@@ -1075,16 +1389,18 @@ async function renderSinglePass(
     filterParts.join(';'),
     '-map',
     '[vout]',
-    '-map',
-    '[aout]',
+    ...(videoOnly ? [] : ['-map', '[aout]']),
     ...(useRange ? ['-ss', trimStart.toFixed(3)] : []),
-    '-t',
-    trimDur.toFixed(3),
+    ...(options._forcedFrameCount
+      ? ['-frames:v', String(options._forcedFrameCount)]
+      : ['-t', trimDur.toFixed(3)]),
     '-r',
     String(fps),
   ];
 
-  const tailArgs = ['-c:a', 'aac', '-b:a', options.fastPreview ? '128k' : '192k', '-movflags', '+faststart', outPath];
+  const tailArgs = videoOnly
+    ? ['-an', '-video_track_timescale', '90000', '-movflags', '+faststart', outPath]
+    : ['-c:a', 'aac', '-b:a', options.fastPreview ? '128k' : '192k', '-movflags', '+faststart', outPath];
 
   const runRender = async (videoArgs: string[], label: string) => {
     let pending = '';

@@ -44,19 +44,23 @@ export const time = (ms: number) =>
 export function useWorkbench() {
   const project = useEditorStore((s) => s.activeProjectId) ?? '';
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const call = useCallback(
-    async (op: string, args: object = {}, cloud = false) => {
-      setError('');
+    async (op: string, args: object = {}, cloud = false, opts?: { silentError?: boolean; keepError?: boolean }) => {
+      if (!opts?.keepError) {
+        setError('');
+        setNotice('');
+      }
       try {
         return await intelligence(project, op, args, cloud);
       } catch (e) {
-        setError((e as Error).message);
+        if (!opts?.silentError) setError((e as Error).message);
         return null;
       }
     },
     [project],
   );
-  return { project, call, error, setError };
+  return { project, call, error, setError, notice, setNotice };
 }
 export function Pager({ data, move }: { data: any; move: (offset: number) => void }) {
   if (!data?.total) return null;
@@ -138,7 +142,14 @@ export function SmartLibrary() {
     [provider, setProvider] = useState<any>(),
     [selectsSubTab, setSelectsSubTab] = useState<'list' | 'events' | 'compare' | 'prefs'>('list');
   const generation = useRef(0);
+  const statusSeq = useRef(0);
   const selectsSyncVersion = useEditorStore((s) => s.selectsSyncVersion);
+  useEffect(() => {
+    show(null);
+    see(null);
+    setData(undefined);
+    setJob(undefined);
+  }, [project]);
   const load = useCallback(
     async (offset = 0) => {
       const n = ++generation.current;
@@ -149,7 +160,7 @@ export function SmartLibrary() {
             ? (query.trim() ? { eventGroup: query.trim() } : {})
             : { query, offset, limit: 20 };
       const r = await call(view, args);
-      if (n === generation.current) setData(r);
+      if (n === generation.current && r !== null) setData(r);
     },
     [view, query, call],
   );
@@ -158,22 +169,32 @@ export function SmartLibrary() {
     return () => clearTimeout(t);
   }, [load, selectsSyncVersion]);
   useEffect(() => {
-    void call('provider.status').then(setProvider);
-    void call('library.status').then(setJob);
+    const n = ++statusSeq.current;
+    void call('provider.status', {}, false, { keepError: true, silentError: true }).then((r) => {
+      if (n === statusSeq.current && r) setProvider(r);
+    });
+    void call('library.status', {}, false, { keepError: true, silentError: true }).then((r) => {
+      if (n === statusSeq.current && r) setJob(r);
+    });
   }, [call]);
   useEffect(() => {
     if (job?.state !== 'running') return;
+    let alive = true;
     const t = setTimeout(async () => {
-      const next = await call('library.status');
-      setJob(next);
-      if (next?.state !== 'running') void load();
+      const next = await call('library.status', {}, false, { keepError: true });
+      if (!alive) return;
+      if (next) setJob(next);
+      if (next && next.state !== 'running') void load();
     }, 700);
-    return () => clearTimeout(t);
+    return () => { alive = false; clearTimeout(t); };
   }, [job, call, load]);
   const running = job?.state === 'running';
   const inspect = async (shotId: string) => {
-    show(await call('shots.get', { shotId }));
-    see(null);
+    const r = await call('shots.get', { shotId });
+    if (r) {
+      show(r);
+      see(null);
+    }
   };
   return (
     <div className="vc-ai vc-library">
@@ -434,8 +455,22 @@ export function SmartLibrary() {
       ))}
       {detail &&
         createPortal(
-          <div className="vc-back">
-            <div className="vc-ai vc-sheet">
+          <div
+            className="vc-back"
+            onMouseDown={() => show(null)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Escape') show(null);
+            }}
+          >
+            <div
+              className="vc-ai vc-sheet"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`镜头依据 ${detail.shotId}`}
+              tabIndex={-1}
+              onMouseDown={(e) => e.stopPropagation()}
+            >
               <div className="vc-row">
                 <strong>镜头依据 · {detail.shotId}</strong>
                 <button onClick={() => show(null)}>关闭</button>
@@ -450,24 +485,26 @@ export function SmartLibrary() {
                     <button
                       key={t}
                       className="primary"
-                      onClick={async () =>
-                        see(
-                          await call('vision.evidence', {
-                            shotId: detail.shotId,
-                            tier: t,
-                            reason: '人工核实',
-                          }),
-                        )
-                      }
+                      onClick={async () => {
+                        const r = await call('vision.evidence', {
+                          shotId: detail.shotId,
+                          tier: t,
+                          reason: '人工核实',
+                        });
+                        if (r) see(r);
+                      }}
                     >
                       {t === 1 ? '查看高清拼图' : '原尺寸中间帧'}
                     </button>
                   ))}
               </div>
+              {ev?.cached && !ev?.image && (
+                <div className="vc-notice">该镜头已有已确认缓存依据，未重复生成新图片。</div>
+              )}
               {ev?.image && (
                 <>
-                  <a href={`/api/projects/${project}/files/${ev.image}`} target="_blank" rel="noreferrer">
-                    <img className="vc-evidence" src={`/api/projects/${project}/files/${ev.image}`} />
+                  <a href={`/api/projects/${encodeURIComponent(project)}/files/${String(ev.image).replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/')}`} target="_blank" rel="noreferrer">
+                    <img className="vc-evidence" alt={`镜头 ${detail.shotId} 画面依据`} src={`/api/projects/${encodeURIComponent(project)}/files/${String(ev.image).replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/')}`} />
                   </a>
                   <small>{ev.taskId} · 点击图片查看原尺寸</small>
                   {provider?.enabled && (
@@ -503,7 +540,7 @@ export function SmartLibrary() {
                     });
                     if (res) {
                       await inspect(detail.shotId);
-                      await load(data.offset);
+                      await load(data?.offset ?? 0);
                     }
                   }}
                 >
@@ -610,44 +647,64 @@ function CutSheet({ close, initial }: { close: () => void; initial: string }) {
   const ratio = useEditorStore((s) => s.project?.aspectRatio),
     [aspect, setAspect] = useState(ratio ?? '16:9');
   const [qaRefreshTick, setQaRefreshTick] = useState(0);
-  const loadSheetSummary = useCallback(async () => {
-    setState(await call('session.resume'));
-    setPlans((await call('variants.list'))?.rows ?? []);
-    setBill(await call('usage.summary'));
+  const [notice, setNotice] = useState('');
+  const mountedRef = useRef(true);
+  const previewSeqRef = useRef(0);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      previewSeqRef.current++;
+    };
+  }, [project]);
+  const loadSheetSummary = useCallback(async (opts?: { background?: boolean }) => {
+    const callOpts = opts?.background ? { keepError: true, silentError: true } : undefined;
+    const [nextState, nextPlans, nextBill] = await Promise.all([
+      call('session.resume', {}, false, callOpts),
+      call('variants.list', {}, false, callOpts),
+      call('usage.summary', {}, false, callOpts),
+    ]);
+    if (!mountedRef.current) return;
+    if (nextState) setState(nextState);
+    if (nextPlans) setPlans(nextPlans.rows ?? []);
+    if (nextBill) setBill(nextBill);
   }, [call]);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (opts?: { keepError?: boolean }) => {
     setQaRefreshTick((n) => n + 1);
-    await loadSheetSummary();
+    await loadSheetSummary({ background: opts?.keepError });
   }, [loadSheetSummary]);
   useEffect(() => {
     void loadSheetSummary();
-    void call('story.strategies').then(setGenres);
-    void call('provider.status').then(setProviders);
-    void call('library.assets', { limit: 200 }).then((r) => setAssets(r?.rows ?? []));
-    void call('style.list').then((r) => setProfiles(r?.rows ?? []));
+    void call('story.strategies', {}, false, { keepError: true, silentError: true }).then((r) => { if (mountedRef.current && r) setGenres(r); });
+    void call('provider.status', {}, false, { keepError: true, silentError: true }).then((r) => { if (mountedRef.current && r) setProviders(r); });
+    void call('library.assets', { limit: 200 }, false, { keepError: true, silentError: true }).then((r) => { if (mountedRef.current && r) setAssets(r.rows ?? []); });
+    void call('style.list', {}, false, { keepError: true, silentError: true }).then((r) => { if (mountedRef.current && r) setProfiles(r.rows ?? []); });
   }, [call, loadSheetSummary]);
   useEffect(() => {
-    if (!state?.request && state?.status.state !== 'running') return;
-    const t = setTimeout(() => void loadSheetSummary(), 2000);
+    if (!state?.request && state?.status?.state !== 'running') return;
+    const t = setTimeout(() => void loadSheetSummary({ background: true }), 2000);
     return () => clearTimeout(t);
   }, [state, loadSheetSummary]);
   const start = async () => {
     working(true);
     setDraft(null);
+    setNotice('');
     select([]);
     setPanel('草稿');
     try {
       if (!(await useEditorStore.getState().flushEdits())) return;
       const job = await call('library.index');
-      if (!job) return;
-      setState({ ...state, status: job });
+      if (!job || !mountedRef.current) return;
+      setState((s: any) => ({ ...(s ?? {}), status: job }));
       let j = job;
       while (j?.state === 'running') {
         await new Promise((r) => setTimeout(r, 600));
-        j = await call('library.status');
-        if (!j) return;
-        setState((s: any) => ({ ...s, status: j }));
+        if (!mountedRef.current) return;
+        j = await call('library.status', {}, false, { keepError: true });
+        if (!j || !mountedRef.current) return;
+        setState((s: any) => ({ ...(s ?? {}), status: j }));
       }
+      if (!mountedRef.current) return;
       if (j.state !== 'completed') {
         setError('请在智能素材中处理失败或暂停的索引');
         return;
@@ -673,15 +730,17 @@ function CutSheet({ close, initial }: { close: () => void; initial: string }) {
         mode,
         multiple: many,
       });
+      if (!mountedRef.current) return;
       if (r) {
         setResult(r);
         await refresh();
       }
     } finally {
-      working(false);
+      if (mountedRef.current) working(false);
     }
   };
   const preview = async (planId: string, selection: string[] = [], offset = 0, renderWatch = true) => {
+    const seq = ++previewSeqRef.current;
     const r = await call('roughcut.preview', {
       planId,
       limit: 20,
@@ -689,7 +748,7 @@ function CutSheet({ close, initial }: { close: () => void; initial: string }) {
       renderWatch,
       selection: selection.length ? selection : undefined,
     });
-    if (r) setDraft({ ...r, planId, selection });
+    if (r && seq === previewSeqRef.current && mountedRef.current) setDraft({ ...r, planId, selection });
   };
   const accept = async () => {
     working(true);
@@ -882,14 +941,15 @@ function CutSheet({ close, initial }: { close: () => void; initial: string }) {
                   {x}
                 </button>
               ))}
-              <button title="刷新" onClick={refresh}>
+              <button title="刷新" onClick={() => void refresh()}>
                 <RefreshCw size={13} />
               </button>
             </div>
             {error && <p className="vc-error">{error}</p>}
+            {notice && !error && <p className="vc-notice">{notice}</p>}
             {panel === '草稿' && (
               <>
-                {state?.status.state === 'running' && (
+                {state?.status?.state === 'running' && (
                   <div className="vc-block">
                     {state.status.stage} · {state.status.completed}/{state.status.total}
                     <progress value={state.status.completed} max={state.status.total || 1} />
@@ -915,7 +975,7 @@ function CutSheet({ close, initial }: { close: () => void; initial: string }) {
                       onClick={() =>
                         navigator.clipboard
                           .writeText(instruction)
-                          .then(() => setError('已复制任务指令'))
+                          .then(() => { setError(''); setNotice('已复制任务指令'); })
                           .catch(() => setError(instruction))
                       }
                     >
@@ -923,7 +983,7 @@ function CutSheet({ close, initial }: { close: () => void; initial: string }) {
                     </button>
                     {state.request.mode === 'cloud' && (
                       <><strong>{state.request.stage}</strong><p>{state.request.treatment}</p>
-                      {state.request.watch&&<video controls style={{width:'100%'}} src={`/api/projects/${encodeURIComponent(project)}/files/${state.request.watch}`}/>}
+                      {state.request.watch&&<video controls style={{width:'100%'}} src={`/api/projects/${encodeURIComponent(project)}/files/${String(state.request.watch).replace(/\\/g,'/').split('/').map(encodeURIComponent).join('/')}`}/>}
                       <CloudAction key={state.request.stage} kind="text" taskId={state.request.taskId} onDone={refresh} /></>
                     )}
                   </div>
@@ -980,7 +1040,7 @@ function CutSheet({ close, initial }: { close: () => void; initial: string }) {
                           playsInline
                           data-testid="roughcut-preview-video"
                           style={{ width: '100%', maxHeight: 260, borderRadius: 8, background: '#000' }}
-                          src={`/api/projects/${encodeURIComponent(project)}/files/${draft.watchFile}`}
+                          src={`/api/projects/${encodeURIComponent(project)}/files/${String(draft.watchFile).replace(/\\/g,'/').split('/').map(encodeURIComponent).join('/')}`}
                         />
                       )}
                       {draft.diff && (
@@ -995,13 +1055,14 @@ function CutSheet({ close, initial }: { close: () => void; initial: string }) {
                       <div className="vc-row">
                         <button
                           className="primary"
-                          disabled={busy || JSON.stringify(selected) !== JSON.stringify(draft.selection)}
+                          disabled={busy || [...selected].sort().join('\0') !== [...(draft.selection ?? [])].sort().join('\0')}
                           onClick={accept}
                         >
                           接受预演
                         </button>
-                        <button onClick={() => preview(draft.planId, selected)}>预演所选</button>
+                        <button disabled={busy} onClick={() => preview(draft.planId, selected)}>预演所选</button>
                         <button
+                          disabled={busy}
                           onClick={async () => {
                             if (await call('roughcut.cancel', { planId: draft.planId })) {
                               setDraft(null);
@@ -1111,7 +1172,7 @@ function CutSheet({ close, initial }: { close: () => void; initial: string }) {
                   disabled={!providers?.enabled}
                   onClick={async () => {
                     const p = await call('probe', {}, true);
-                    if (p) setError('可用模型：' + p.available.join('、') + '（未验证模态）');
+                    if (p) { setError(''); setNotice('可用模型：' + p.available.join('、') + '（未验证模态）'); }
                   }}
                 >
                   核对已配置模型
@@ -1148,7 +1209,7 @@ function CutSheet({ close, initial }: { close: () => void; initial: string }) {
                             true,
                           ),
                         );
-                        await refresh();
+                        await refresh({ keepError: true });
                       } finally {
                         working(false);
                         setKey('');
@@ -1166,7 +1227,7 @@ function CutSheet({ close, initial }: { close: () => void; initial: string }) {
                 </p>
                 <p>
                   转写 {bill.minutes.toFixed(2)} 分钟 · 本地复用 {bill.cacheHits} · 云端缓存 Tokens{' '}
-                  {bill.cachedTokens ?? '未知'} · 索引复用 {state?.status.reused ?? 0}
+                  {bill.cachedTokens ?? '未知'} · 索引复用 {state?.status?.reused ?? 0}
                 </p>
                 <small>
                   {providers?.enabled ? providers.base : '未启用云端 API'} · 价格更新{' '}

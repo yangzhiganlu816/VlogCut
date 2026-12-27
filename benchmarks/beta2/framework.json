@@ -1,0 +1,198 @@
+{
+  "schemaVersion": "beta2-framework-1.0",
+  "name": "VlogCut Beta 2 Reproducible A/B/C Evaluation & Smoke Benchmark Framework",
+  "description": "Reproducible 3-arm comparison protocol (Generic CLI vs OpenFilm-only vs VlogCut Beta 2) and deterministic closed-loop verification across 5 non-expert Chinese video creation genres.",
+  "sharedInputRules": {
+    "identicalUserPrompt": true,
+    "promptStyle": "natural_no_jargon_chinese",
+    "forbiddenPromptJargon": [
+      "OpenFilm",
+      "LUFS",
+      "J-Cut",
+      "L-Cut",
+      "storyboard",
+      "overrides",
+      "shotScale",
+      "MCP",
+      "ffmpeg",
+      "ffprobe",
+      "filter_complex",
+      "keyframe",
+      "codec"
+    ],
+    "identicalRawMediaDirectory": true,
+    "identicalTranscriptAndMusicAuthState": true,
+    "sameFoundationModelTierRequiredForLiveAB": true,
+    "noBinaryAssetsInRepo": true,
+    "tempIsolationRule": "Isolate TEMP/TMP to VLOGCUT_BENCH_TMP or D:\\VlogCut-Dev\\tmp (when present) before creating runtime directories."
+  },
+  "arms": [
+    {
+      "armId": "arm_a_generic_cli",
+      "name": "Arm A — Generic FFmpeg / CLI Tools",
+      "toolSurface": [
+        "shell",
+        "ffprobe",
+        "ffmpeg",
+        "ad-hoc scripting (Node/Python)"
+      ],
+      "constraints": [
+        "No VlogCut MCP server, no shot graph, no evidence ledger",
+        "No OpenFilm declarative HTML/frame contract",
+        "No structured aesthetic review or localized 3-way partial edit"
+      ],
+      "whatItTests": "Baseline friction, manual filter_complex failure rates, uninspected material misuse, and full-recompose rework cost."
+    },
+    {
+      "armId": "arm_b_openfilm_only",
+      "name": "Arm B — OpenFilm film.html Protocol Baseline",
+      "toolSurface": [
+        "OpenFilm film.html declarative sections",
+        "window.film.frame(t) & overrides",
+        "ffmpeg / ffprobe export"
+      ],
+      "constraints": [
+        "No Beta 2 director/craft/audio/aesthetic-review operations",
+        "No evidence-ledger ack gating or source-vs-review evidence separation",
+        "No structured selects/decisions or cross-project preference isolation"
+      ],
+      "whatItTests": "Isolates the added value of VlogCut Beta 2 editorial craft diagnostics, audio ducking/bridges, and evidence-gated aesthetic rework beyond raw declarative OpenFilm composition."
+    },
+    {
+      "armId": "arm_c_vlogcut_beta2",
+      "name": "Arm C — VlogCut Beta 2 MCP System",
+      "toolSurface": [
+        "12 top-level MCP tools (listTools schema <= 2200 tokens)",
+        "TOON vlog_discover_tools + vlog_read / vlog_write",
+        "All 14 Beta 2 ops (knowledge.concepts, storyboard.*, scene.*, craft.analyze, audio.design, review.aesthetic, review.rubric, preferences.manage)",
+        "Beta 1 / 3.1 evidence, selects, decisions, partial edit & qa.inspect pipeline"
+      ],
+      "constraints": [
+        "Must confirm source evidence before knowledge.concepts",
+        "Must confirm review visual+audio evidence before review.aesthetic pass",
+        "Must reject synthetic BGM via assertMusic when hasAuthorizedMusic is false",
+        "Must keep OpenFilm raw HTML unchanged during scene.update_overrides"
+      ],
+      "whatItTests": "Full 6-stage creative closed loop: 需求 → 素材理解 → 审美决策 → 分镜规划 → 剪辑 → 审片返工."
+    }
+  ],
+  "workflowStages": [
+    {
+      "stage": 1,
+      "id": "brief_and_intent",
+      "labelZh": "需求",
+      "expectedOps": ["vlog_create_project", "preferences.manage", "knowledge.recommend", "knowledge.get"]
+    },
+    {
+      "stage": 2,
+      "id": "material_understanding",
+      "labelZh": "素材理解",
+      "expectedOps": ["library.index", "inspect.report", "transcript.import", "evidence.motion", "evidence.ack", "selects.submit", "decisions.submit"]
+    },
+    {
+      "stage": 3,
+      "id": "aesthetic_decision",
+      "labelZh": "审美决策",
+      "expectedOps": ["knowledge.concepts"]
+    },
+    {
+      "stage": 4,
+      "id": "storyboard_and_scene_plan",
+      "labelZh": "分镜规划",
+      "expectedOps": ["storyboard.create", "storyboard.preview", "storyboard.update", "scene.validate", "scene.create_editable", "scene.preview_frame"]
+    },
+    {
+      "stage": 5,
+      "id": "editing_and_craft_audio",
+      "labelZh": "剪辑",
+      "expectedOps": ["story.create", "roughcut.preview", "roughcut.apply", "craft.analyze", "audio.design", "edit.audio_only", "edit.replace_range"]
+    },
+    {
+      "stage": 6,
+      "id": "aesthetic_review_and_rework",
+      "labelZh": "审片返工",
+      "expectedOps": ["review.prepare", "review.contact_sheet", "review.inspect_frame", "review.inspect_audio", "evidence.ack", "review.aesthetic", "scene.update_overrides", "vlog_render_video", "qa.inspect", "review.rubric"]
+    }
+  ],
+  "telemetrySchema": {
+    "requiredTopLevelFields": [
+      "runId",
+      "fixtureId",
+      "armId",
+      "executionMode",
+      "modelId",
+      "metrics",
+      "materialMisuseBreakdown",
+      "honestyStatus",
+      "evidenceRefs"
+    ],
+    "executionModes": [
+      "deterministic_smoke",
+      "live_agent_ab_comparison",
+      "simulated_dry_run"
+    ],
+    "metricsFields": {
+      "totalTokens": {
+        "type": "integer",
+        "minimum": 0,
+        "nullable": true,
+        "countingRule": "Exact gpt-tokenizer count of MCP/API payloads for local runs; null + UNVERIFIED when host prompt tokens are external/unreported."
+      },
+      "elapsedMs": {
+        "type": "integer",
+        "minimum": 0,
+        "countingRule": "Wall-clock milliseconds from task start to final output/verdict."
+      },
+      "renderCount": {
+        "type": "integer",
+        "minimum": 0,
+        "countingRule": "Count of full/preview video renders (watch, renderProjectToMp4, ffmpeg video export). Excludes single-frame scene.preview_frame."
+      },
+      "framePreviewCount": {
+        "type": "integer",
+        "minimum": 0,
+        "countingRule": "Tracked separately from renderCount: low-cost single-frame OpenFilm rasterizations (scene.preview_frame / storyboard.preview)."
+      },
+      "reworkCount": {
+        "type": "integer",
+        "minimum": 0,
+        "countingRule": "Count of plan/timeline revisions triggered by craft.analyze, audio.design, or review.aesthetic (requiresRework === true)."
+      },
+      "humanTakeoverCount": {
+        "type": "integer",
+        "minimum": 0,
+        "countingRule": "Number of times automated execution halted requiring human manual intervention or failed unrecoverably."
+      },
+      "materialMisuseCount": {
+        "type": "integer",
+        "minimum": 0,
+        "countingRule": "Exact sum of materialMisuseBreakdown counts against fixture ground-truth traps."
+      }
+    },
+    "materialMisuseBreakdownFields": [
+      "usedExcludedOrNgClip",
+      "overlappingDuplicateSpan",
+      "truncatedProtectedActionOrDialogue",
+      "unauthorizedSyntheticMusic",
+      "uninspectedEvidenceClaim"
+    ]
+  },
+  "honestyStatuses": {
+    "ACTUAL": "Measured directly from live execution or local deterministic test run with verifiable logs/artifacts.",
+    "SIMULATED": "Exercised via synthetic inputs/stubs or dry-run protocol without live external LLM host execution.",
+    "UNVERIFIED": "Not yet executed (e.g., live multi-model A/B runs or independent human blind aesthetic review)."
+  },
+  "acceptanceTracks": {
+    "engineeringAcceptance": {
+      "allowedStatuses": ["ACTUAL", "SIMULATED"],
+      "scope": "Build, unit/integration tests, 12-tool <=2200 token MCP budget, 6-stage deterministic smoke closed loop, trap detection, evidence gating, non-destructive OpenFilm overrides.",
+      "proves": "System correctness, schema contracts, and workflow integrity."
+    },
+    "workAcceptance": {
+      "requiredStatusBeforeHumanBlindReview": "UNVERIFIED",
+      "requiredEvaluatorTypeToVerify": "human_blind_review",
+      "scope": "Final edited video quality across Arm A, Arm B, and Arm C judged blindly by independent human reviewers on the 8-dim weighted rubric.",
+      "strictRule": "Passing 100% of Engineering Acceptance does NOT verify Work Acceptance. Claiming Beta 2 edits better than direct Agent + FFmpeg is forbidden while Work Acceptance is UNVERIFIED."
+    }
+  }
+}

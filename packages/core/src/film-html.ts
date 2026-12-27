@@ -309,21 +309,25 @@ export function parseFilmHtml(html: string, meta?: Partial<ProjectDocument>): Pr
       const transitionOut = parseJsonAttr<TransitionConfig>(attrs['data-transition-out']);
       const keyframes = parseJsonAttr<KeyframePoint[]>(attrs['data-keyframes']);
       const overrides = parseJsonAttr<ClipOverride[]>(attrs.overrides);
-      const textParsed = parseJsonAttr<TextStyleConfig>(attrs['data-text-style']);
+      const rawTextParsed = parseJsonAttr<unknown>(attrs['data-text-style']);
+      const textParsed = rawTextParsed && typeof rawTextParsed === 'object' && !Array.isArray(rawTextParsed)
+        ? (rawTextParsed as Partial<TextStyleConfig>)
+        : undefined;
+      const fallbackTextContent = typeof rawTextParsed === 'string' && rawTextParsed ? rawTextParsed : undefined;
 
       const textContent = innerHtml.replace(/<[^>]+>/g, '').trim();
       const text: TextStyleConfig | undefined =
         type === 'text' || type === 'subtitle'
           ? {
-              content: textParsed?.content ?? (textContent || '输入字幕文案'),
+              content: typeof textParsed?.content === 'string' ? textParsed.content : (fallbackTextContent || textContent || '输入字幕文案'),
               fontFamily: textParsed?.fontFamily ?? '"Microsoft YaHei", "PingFang SC", sans-serif',
               fontSize: textParsed?.fontSize ?? (type === 'subtitle' ? 48 : 72),
               color: textParsed?.color ?? (type === 'subtitle' ? '#ffe44d' : '#ffffff'),
               backgroundColor: textParsed?.backgroundColor,
               strokeColor: textParsed?.strokeColor ?? '#000000',
               strokeWidth: textParsed?.strokeWidth ?? 3,
-              bold: textParsed?.bold ?? true,
-              italic: textParsed?.italic ?? false,
+              bold: typeof textParsed?.bold === 'boolean' ? textParsed.bold : true,
+              italic: typeof textParsed?.italic === 'boolean' ? textParsed.italic : false,
               align: textParsed?.align ?? 'center',
               letterSpacing: textParsed?.letterSpacing ?? 0,
               lineHeight: textParsed?.lineHeight,

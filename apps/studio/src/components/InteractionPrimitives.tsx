@@ -204,6 +204,7 @@ export const SpringSnapSlider: React.FC<SpringSnapSliderProps> = ({
     else if (e.key === 'End') next = max;
     if (next !== null) {
       e.preventDefault();
+      e.stopPropagation();
       onChange(next);
       onCommit?.(next);
     }
@@ -226,12 +227,12 @@ export const SpringSnapSlider: React.FC<SpringSnapSliderProps> = ({
       onDoubleClick={handleDoubleClick}
       onKeyDown={handleKeyDown}
       className={`relative h-5 flex items-center select-none touch-none focus:outline-none group ${
-        disabled ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
+        disabled ? 'opacity-45 cursor-not-allowed' : 'cursor-ew-resize'
       }`}
     >
-      <div className="relative w-full h-1 rounded-full bg-[var(--bg-hover)] overflow-visible">
+      <div className="relative w-full h-[2px] rounded-[1px] bg-[var(--border-control)] overflow-visible">
         <div
-          className="h-full rounded-full bg-[var(--accent)]"
+          className="h-full rounded-[1px] bg-[var(--accent)]"
           style={{
             width: `${pct}%`,
             transition: dragging ? 'none' : 'width 160ms var(--vc-spring)',
@@ -243,7 +244,7 @@ export const SpringSnapSlider: React.FC<SpringSnapSliderProps> = ({
             <span
               key={d}
               style={{ left: `${dPct}%` }}
-              className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-[2px] h-2 rounded-full bg-white/30 pointer-events-none"
+              className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-[1px] h-2 bg-[var(--text-muted)]/75 pointer-events-none"
             />
           );
         })}
@@ -251,15 +252,15 @@ export const SpringSnapSlider: React.FC<SpringSnapSliderProps> = ({
           style={{
             left: `${pct}%`,
             transition: dragging
-              ? 'transform 140ms var(--vc-spring-bounce), box-shadow 140ms var(--vc-spring)'
-              : 'left 160ms var(--vc-spring), transform 180ms var(--vc-spring-bounce), box-shadow 180ms var(--vc-spring)',
+              ? 'transform 110ms ease-out, background-color 110ms ease-out, box-shadow 110ms ease-out'
+              : 'left 160ms var(--vc-spring), transform 110ms ease-out, background-color 110ms ease-out, box-shadow 110ms ease-out',
           }}
-          className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-white border border-black/15 shadow-md ${
+          className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-[3px] h-3 rounded-[1px] shadow-[0_0_0_1px_var(--bg-panel)] ${
             snappedDetent
-              ? 'scale-125 ring-4 ring-[var(--accent)]/35'
+              ? 'bg-[var(--accent)] scale-x-[1.35] scale-y-[1.33] ring-2 ring-[var(--accent)]/35'
               : dragging
-              ? 'scale-110 ring-2 ring-[var(--accent)]/30'
-              : 'group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-[var(--accent)]'
+              ? 'bg-[var(--accent)] scale-x-[1.35] scale-y-[1.18] ring-2 ring-[var(--accent)]/25'
+              : 'bg-[var(--text-primary)] group-hover:bg-[var(--accent)] group-hover:scale-x-[1.3] group-hover:scale-y-[1.16] group-focus-visible:bg-[var(--accent)] group-focus-visible:ring-2 group-focus-visible:ring-[var(--accent)]/40'
           }`}
         />
       </div>
@@ -304,7 +305,7 @@ export const ExpandingTagGroup: React.FC<ExpandingTagGroupProps> = ({
             role="radio"
             aria-checked={active}
             onClick={() => onChange(opt.id)}
-            style={{ transition: 'all 220ms var(--vc-spring)' }}
+            style={{ transition: 'background-color 160ms var(--vc-spring), border-color 160ms var(--vc-spring), color 160ms var(--vc-spring), transform 130ms var(--vc-spring)' }}
             className={`inline-flex items-center rounded-full border font-medium cursor-pointer select-none ${pad} ${
               active
                 ? 'bg-[var(--accent)] border-[var(--accent)] text-white shadow-sm'
@@ -312,7 +313,7 @@ export const ExpandingTagGroup: React.FC<ExpandingTagGroupProps> = ({
             }`}
           >
             <span
-              style={{ transition: 'all 220ms var(--vc-spring)' }}
+              style={{ transition: 'max-width 180ms var(--vc-spring), margin-right 180ms var(--vc-spring), opacity 160ms var(--vc-spring), transform 180ms var(--vc-spring)' }}
               className={`inline-flex items-center overflow-hidden ${
                 active ? 'max-w-[16px] mr-1 opacity-100 scale-100' : 'max-w-0 mr-0 opacity-0 scale-50'
               }`}
@@ -321,7 +322,7 @@ export const ExpandingTagGroup: React.FC<ExpandingTagGroupProps> = ({
             </span>
             <span>{opt.label}</span>
             {opt.count !== undefined && (
-              <span className={`ml-1 text-[9.5px] tabular-nums ${active ? 'text-white/85' : 'text-[var(--text-muted)]'}`}>
+              <span className={`ml-1 text-[9.5px] tabular-nums ${active ? 'opacity-80' : 'text-[var(--text-muted)]'}`}>
                 {opt.count}
               </span>
             )}
@@ -439,7 +440,7 @@ export const SpringStepper: React.FC<SpringStepperProps> = ({
               width: `${progressPct}%`,
               transition: 'width 360ms var(--vc-spring)',
             }}
-            className={`h-full rounded-full ${failed ? 'bg-[var(--bg-elevated)]' : 'bg-[var(--accent)]'}`}
+            className={`h-full rounded-full ${failed ? 'bg-[var(--error)]' : 'bg-[var(--accent)]'}`}
           />
         </div>
 
@@ -449,15 +450,15 @@ export const SpringStepper: React.FC<SpringStepperProps> = ({
           return (
             <div key={step.id} className="relative z-10 flex flex-col items-center gap-1 min-w-[48px]">
               <div
-                style={{ transition: 'all 260ms var(--vc-spring)' }}
+                style={{ transition: 'background-color 220ms var(--vc-spring), border-color 220ms var(--vc-spring), color 220ms var(--vc-spring), transform 220ms var(--vc-spring)' }}
                 className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-semibold border ${
                   isDone
-                    ? 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-white'
+                    ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--on-action)]'
                     : isActive && failed
-                    ? 'bg-[var(--bg-elevated)] border-[var(--border-subtle)] text-white vc-step-active'
+                    ? 'bg-[var(--error)] border-[var(--error)] text-white vc-step-active'
                     : isActive
-                    ? 'bg-[var(--accent)] border-[var(--accent)] text-white ring-4 ring-[var(--accent)]/25 vc-step-active'
-                    : 'bg-[var(--bg-elevated)] border-white/[0.15] text-[var(--text-muted)]'
+                    ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--on-action)] ring-4 ring-[var(--accent)]/25 vc-step-active'
+                    : 'bg-[var(--bg-elevated)] border-[var(--border-control)] text-[var(--text-muted)]'
                 }`}
               >
                 {isDone ? (

@@ -64,6 +64,7 @@ export interface ReviewSessionState {
   planDigest?: string;
   previewId?: string;
   renderHash?: string;
+  targetContentHash?: string;
   targetDurationMs?: number;
   targetHasAudio?: boolean;
   targetFps?: number;
@@ -111,7 +112,7 @@ const VISUAL_KINDS = new Set<EvidenceRecord['kind']>([
 ]);
 const AUDIO_KINDS = new Set<EvidenceRecord['kind']>(['audio_snippet']);
 
-function reviewKey(planId?: string) {
+export function reviewKey(planId?: string) {
   return 'review-sessions/' + (planId || 'timeline');
 }
 
@@ -137,7 +138,7 @@ function detectDocHasAudio(doc: ProjectDocument): boolean {
   );
 }
 
-async function detectProjectHasRealAudio(v: Vault, doc: ProjectDocument): Promise<boolean> {
+export async function detectProjectHasRealAudio(v: Vault, doc: ProjectDocument): Promise<boolean> {
   const byPath = new Map(manifest(v).assets.map((a) => [a.sourcePath, a.meta.hasAudio]));
   const probed = new Map<string, boolean>();
   for (const t of doc.tracks) {
@@ -166,7 +167,7 @@ async function detectProjectHasRealAudio(v: Vault, doc: ProjectDocument): Promis
   return false;
 }
 
-async function resolveTargetDoc(v: Vault, planId?: string) {
+export async function resolveTargetDoc(v: Vault, planId?: string) {
   const cur = project(v);
   if (planId) {
     const plan = getPlan(v, planId);
@@ -206,7 +207,7 @@ function liveFilmDocHash(v: Vault, fallbackRevision: string): string {
   return fileSha256Sync(path.join(v.project, 'film.html')) ?? fallbackRevision;
 }
 
-function checkLiveReviewTarget(v: Vault, session: ReviewSessionState | null, planId?: string): LiveTargetCheckResult {
+export function checkLiveReviewTarget(v: Vault, session: ReviewSessionState | null, planId?: string): LiveTargetCheckResult {
   const cur = project(v);
   const liveDocHash = liveFilmDocHash(v, cur.revision);
   const fallbackDuration = Math.max(0, Math.round(getProjectDuration(cur.doc) * 1000));
@@ -967,7 +968,7 @@ export async function prepareReview(
       mimeType: 'image/jpeg',
       createdAt: Date.now(),
       deliveredAt: Date.now(),
-      meta: { inspectionMode: 'sampled_contact_sheet', grid: 4 },
+      meta: { inspectionMode: 'sampled_contact_sheet', grid: 4, timestamps: sheet.timestamps },
     });
   }
 
@@ -989,6 +990,7 @@ export async function prepareReview(
     planDigest,
     previewId,
     renderHash,
+    targetContentHash: w.contentHash,
     targetDurationMs,
     targetHasAudio,
     targetFps,

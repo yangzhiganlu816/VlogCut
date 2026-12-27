@@ -11,11 +11,12 @@ const SHORTCUT_GROUPS = [
       { keys: 'W', desc: '向右裁剪：裁掉播放头至片段结尾（主轨磁吸时自动波纹前移）' },
       { keys: 'Delete / Backspace', desc: '删除片段（主轨磁吸开启时自动波纹闭合无黑场，支持多选批量删除）' },
       { keys: 'Shift + Delete', desc: '强制波纹删除并前移后续片段' },
-      { keys: '长按空白区拖动 / Shift+点选', desc: '剪映框选多个片段（可整体同步拖动、批量复制、批量改调色/删除）' },
+      { keys: '长按空白区拖动 / Alt+拖动 / Shift+点选', desc: '剪映框选多个片段（可整体同步拖动、批量复制、批量改调色/删除）' },
       { keys: 'Ctrl + A', desc: '全选未锁定可见轨道的全部片段' },
       { keys: 'Ctrl + C / Ctrl + V', desc: '复制选中片段 / 在当前播放头位置粘贴' },
+      { keys: 'Ctrl + Shift + C / V', desc: '复制调色属性 / 粘贴调色属性' },
       { keys: 'Ctrl + D', desc: '快速在片段后方创建副本' },
-      { keys: 'Ctrl + Z / Ctrl + Shift + Z', desc: '撤销 / 重做' },
+      { keys: 'Ctrl + Z / Ctrl + Shift + Z / Ctrl + Y', desc: '撤销 / 重做' },
     ],
   },
   {
@@ -37,7 +38,7 @@ const SHORTCUT_GROUPS = [
       { keys: 'J / L', desc: '后退步进 / 加速穿梭预览 (1x → 1.5x → 2x)' },
       { keys: '← / →', desc: '逐帧微调（上一帧 / 下一帧）' },
       { keys: 'Shift + ← / →', desc: '前后快跳 1 秒' },
-      { keys: '↑ / ↓', desc: '跳转到上一个切点 / 下一个切点' },
+      { keys: '↑ / ↓ / Home / End', desc: '上/下一个切点 / 跳至片头或片尾' },
       { keys: 'Ctrl + 滚轮 / Ctrl + ±', desc: '以鼠标 / 播放头为中心缩放时间轴' },
       { keys: '滚轮 / Shift + 滚轮', desc: '时间轴水平顺滑滚动' },
       { keys: '双击字幕 / 右键片段', desc: '画布直接改字 / 呼出剪映快捷上下文菜单' },
@@ -47,16 +48,30 @@ const SHORTCUT_GROUPS = [
 
 export const ShortcutsModal: React.FC = () => {
   const { showShortcutsModal, setModal } = useEditorStore();
+  React.useEffect(() => {
+    if (!showShortcutsModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setModal('shortcuts', false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showShortcutsModal, setModal]);
   if (!showShortcutsModal) return null;
 
   return (
     <div
-      onClick={() => setModal('shortcuts', false)}
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4"
+      onMouseDown={() => setModal('shortcuts', false)}
+      className="vc-modal-backdrop fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4"
     >
       <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl bg-[var(--bg-elevated)]/95 backdrop-blur-2xl border border-white/[0.12] rounded-2xl shadow-2xl overflow-hidden text-[12px]"
+        role="dialog"
+        aria-modal="true"
+        aria-label="剪映交互逻辑与快捷键指南"
+        onMouseDown={(e) => e.stopPropagation()}
+        className="vc-modal-surface w-full max-w-2xl bg-[var(--bg-elevated)]/95 backdrop-blur-2xl border border-white/[0.12] rounded-2xl shadow-2xl overflow-hidden text-[12px]"
       >
         <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between">
           <div className="flex items-center gap-2 text-[12px] font-semibold text-[var(--text-primary)]">
@@ -64,6 +79,7 @@ export const ShortcutsModal: React.FC = () => {
             <span>剪映交互逻辑与快捷键指南</span>
           </div>
           <button
+            aria-label="关闭快捷键指南"
             onClick={() => setModal('shortcuts', false)}
             className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150 cursor-pointer"
           >

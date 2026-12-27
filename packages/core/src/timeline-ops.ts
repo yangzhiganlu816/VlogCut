@@ -25,8 +25,8 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export function isAiActor(actor: ActorSource): boolean {
-  return actor === 'antigravity' || actor === 'codex' || actor === 'dsh' || actor === 'claude-code';
+export function isAiActor(actor: ActorSource | string): boolean {
+  return actor !== 'human' && actor !== 'cli' && actor !== 'system';
 }
 
 function assertTrackEditable(track: Track, actor: ActorSource): void {
@@ -908,6 +908,7 @@ export function applyBatchOps(
 ): TimelineMutationResult {
   let current = doc;
   const summaries: string[] = [];
+  const affectedClipIds: string[] = [];
 
   for (const op of ops) {
     switch (op.op) {
@@ -923,9 +924,11 @@ export function applyBatchOps(
         if (!Number.isFinite(at) || !Number.isFinite(duration) || duration < 0.1 || at < 0) throw new Error('调整层区间无效');
         const trackId = makeId('grade');
         const layer = addTrack(current, { id: trackId, name:'调整图层', kind:'overlay', position:'top' }, actor);
-        current = addClip(layer.project, { trackId, type:'adjustment', id: typeof op.id === 'string' ? op.id : undefined,
+        const added = addClip(layer.project, { trackId, type:'adjustment', id: typeof op.id === 'string' ? op.id : undefined,
           name:'全局调色', at, duration, filter: { presetId:'original', brightness:0, contrast:1, saturation:1, warmth:0,
-            ...(op.filter as Partial<ColorGradeConfig> ?? {}) } }, actor).project;
+            ...(op.filter as Partial<ColorGradeConfig> ?? {}) } }, actor);
+        current = added.project;
+        if (added.affectedClipIds) affectedClipIds.push(...added.affectedClipIds);
         summaries.push('新增调整图层');
         break;
       }
@@ -960,6 +963,7 @@ export function applyBatchOps(
         if (!['audio','video','image','text','subtitle','scene','adjustment'].includes(String(op.type))) throw new Error('add_clip 需要有效的 type');
         const res = addClip(current, op as unknown as Partial<Clip> & { type: ClipType; trackId?: string }, actor);
         current = res.project;
+        if (res.affectedClipIds) affectedClipIds.push(...res.affectedClipIds);
         summaries.push(res.summary);
         break;
       }
@@ -1029,6 +1033,7 @@ export function applyBatchOps(
   return {
     project: current,
     summary: summaries.join('；'),
+    ...(affectedClipIds.length > 0 ? { affectedClipIds } : {}),
   };
 }
 

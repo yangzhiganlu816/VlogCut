@@ -5,7 +5,7 @@
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
-  color-scheme: dark;
+  color-scheme: inherit;
 }
 .vc-open,
 .vc-ai button {
@@ -73,8 +73,9 @@
   resize: vertical;
 }
 .vc-ai input:focus,
-.vc-ai textarea:focus {
-  border-color: var(--border-subtle) !important;
+.vc-ai textarea:focus,
+.vc-ai select:focus {
+  border-color: var(--accent);
 }
 .vc-ai select option {
   background: var(--bg-elevated);
@@ -103,9 +104,18 @@
   color: var(--text-secondary);
 }
 .vc-ai .vc-error {
-  color: var(--text-secondary);
+  color: var(--error);
+  padding: 8px;
+  background: color-mix(in srgb, var(--error) 10%, var(--bg-elevated));
+  border: 1px solid color-mix(in srgb, var(--error) 35%, transparent);
+  border-radius: 5px;
+  user-select: text;
+}
+.vc-ai .vc-notice {
+  color: var(--text-primary);
   padding: 8px;
   background: var(--bg-elevated);
+  border: 1px solid var(--border-control);
   border-radius: 5px;
   user-select: text;
 }
@@ -141,7 +151,7 @@
   inset: 0;
   display: grid;
   place-items: center;
-  background: var(--bg-elevated);
+  background: rgba(0, 0, 0, 0.52);
   backdrop-filter: blur(9px);
   z-index: 150;
 }
@@ -150,10 +160,10 @@
   width: min(890px, 94vw);
   max-height: 92dvh;
   overflow: auto;
-  background: var(--bg-elevated);
+  background: var(--bg-panel);
   box-shadow: 0 25px 90px #0008;
   border-radius: 8px;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-control);
 }
 .vc-sheet {
   width: min(660px, 92vw);
@@ -202,7 +212,7 @@
   gap: 10px;
 }
 .vc-review {
-  background: var(--bg-elevated);
+  background: var(--bg-canvas);
 }
 .vc-block {
   display: flex;
@@ -258,30 +268,31 @@
   gap: 4px;
 }
 .vc-ai button.vc-plan.on {
-  border-color: var(--border-subtle);
-  background: var(--bg-elevated);
+  border-color: var(--accent);
+  background: var(--soft-accent, var(--bg-hover));
+  color: var(--text-primary);
 }
 .vc-plan small {
   grid-column: 1/-1;
 }
 .vc-diff {
   display: block;
-  border-left: 3px solid var(--border-subtle);
+  border-left: 3px solid var(--border-control);
   padding: 6px 10px;
   background: var(--bg-elevated);
   border-radius: 4px;
 }
 .vc-diff.changed {
-  border-color: var(--border-subtle);
+  border-color: var(--warn);
 }
 .vc-diff.removed {
-  border-color: var(--border-subtle);
+  border-color: var(--error);
 }
 .vc-diff.overlay {
-  border-color: var(--border-subtle);
+  border-color: var(--accent);
 }
 .vc-diff.audio {
-  border-color: var(--border-subtle);
+  border-color: var(--ready);
 }
 @media (max-width: 690px) {
   .vc-columns {

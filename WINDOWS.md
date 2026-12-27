@@ -1,83 +1,92 @@
-# VlogCut Beta 1 · Windows 使用教程
+# VlogCut Beta 2 · Windows 使用教程
 
 **第一次用，先剪两段测试视频。** 能播放、保存、导出后，再接入 AI。这样遇到问题时，容易分清是媒体组件还是 Agent 连接出了问题。
 
 ## 1. 下载与启动
 
-1. 打开 [Beta 1 发布页](https://github.com/yangzhiganlu816/VlogCut/releases/tag/v3.1.0-beta.1)，在 Assets 里下载 `VlogCut-3.1.0-beta.1-Windows-x64.zip`。名称含 `source` 的是源码，不能直接双击运行。
-2. 推荐 Windows 11 x64。先预留至少 1 GB，素材、缓存和导出另算。右键 ZIP → **全部解压** 到自己的可写文件夹。保留 `bin`、`app` 等子目录，不要单独移动 EXE。此测试版未签名；请对照发布页校验值，遵守系统安全提示。
-3. 双击 `VlogCut.exe`。首次启动会询问是否下载 FFmpeg 8.1.1（约 109 MB），选「是」后等待校验。中断后可重新打开续传；服务器不支持续传时会从头开始。初始化完成后，手动剪辑无需联网。无需另外安装 Node.js、npm 或 .NET SDK。
-4. 看到带有「媒体素材」、预览区和时间轴的工作台，说明启动成功。首次提示中可以点「跳过」；之后仍能从右上角进入「AI 接入」。缺少 WebView2 时会尝试用浏览器打开，请保留启动窗口。
+1. 打开 [Beta 2 发布页](https://github.com/yangzhiganlu816/VlogCut/releases/tag/v3.1.0-beta.2)，在 Assets 里下载 `VlogCut-3.1.0-beta.2-Windows-x64.zip`。名称含 `source` 的是源码，不能直接双击运行。
+2. 推荐 Windows 11 x64。先预留至少 1 GB，素材、缓存和导出另算。右键 ZIP → **全部解压** 到自己的可写文件夹。保留 `bin`、`app`、`assets`、`integrations` 等子目录，不要单独移动 EXE。此测试版未签名；请对照发布页校验值，遵守系统安全提示。
+3. 双击 `VlogCut.exe`。首次启动会询问是否下载 FFmpeg 8.1.1（约 109 MB），选「是」后等待校验。中断后可重新打开续传；初始化完成后，手动剪辑无需联网。无需另外安装 Node.js、npm 或 .NET SDK。
+4. 看到带有「媒体素材」、预览区和时间轴的工作台，说明启动成功。如需将渲染缓存放到其他盘，可在启动命令前设置 `VLOGCUT_CACHE_DIR` 或使用 CLI `--cache-dir <目录>`。
 
-**网络慢或离线？** 在网络可用的电脑下载 [FFmpeg 8.1.1 原始 ZIP](https://github.com/GyanD/codexffmpeg/releases/download/8.1.1/ffmpeg-8.1.1-essentials_build.zip)，不要解压。将 `ffmpeg-8.1.1-essentials_build.zip` 放到 `VlogCut.exe` 旁边后启动；也可拒绝在线下载，在下一步选择离线 ZIP。程序会验证 SHA-256。不要改名冒充其他版本。
+**网络慢或离线？** 在网络可用的电脑下载 [FFmpeg 8.1.1 原始 ZIP](https://github.com/GyanD/codexffmpeg/releases/download/8.1.1/ffmpeg-8.1.1-essentials_build.zip)，不要解压，放到 `VlogCut.exe` 旁边后启动；也可拒绝在线下载，在下一步选择离线 ZIP，程序会验证 SHA-256。
 
-**可选：核对下载文件。** 在下载文件夹打开 PowerShell：
+**可选：核对下载文件**（在下载目录打开 PowerShell）：
 
 ```powershell
-Get-FileHash .\VlogCut-3.1.0-beta.1-Windows-x64.zip -Algorithm SHA256
+Get-FileHash .\VlogCut-3.1.0-beta.2-Windows-x64.zip -Algorithm SHA256
 ```
 
-与同一发布页 `SHA256SUMS.txt` 中 Windows 那一行比较。若不同，请勿运行。
+与发布页 `SHA256SUMS.txt` 中 Windows 那一行比较；若不同，请勿运行。
 
 ## 2. 不用 AI，先做一条小样
 
 1. 点击左上角工程名旁的 **＋**，输入 `first-cut` 并点「创建」。确认顶部当前工程，不要误改演示项目。
-2. 在「媒体素材」点 **导入素材**，选两段短视频。把第一段拖到主视频轨起点，第二段拖到第一段末尾。也可以双击素材快速入轨；注意播放头位置。
-3. 播放一次。选中镜头，在右侧调整「源入点」「源出点」；在「音频」调整音量。切短中间镜头后看一下后方是否留了空隙。闭合本轨不会替你移动其他音轨，操作后要重新听一遍。
-4. 点 **保存工程**（Ctrl+S）。切换到另一个工程再切回来，确认修改仍在。保存工程不是导出视频。
-5. 右上角点 **导出 → 导出 MP4**。不确定时保留工程分辨率与自动编码。遇到黑场提示先取消，查看提示时间附近的画面轨，特别是音乐是否比画面长。如果黑场是有意设计，再确认保留。
-6. 在导出结果里下载或打开 MP4，检查开头、切点、音量和最后一秒。默认工程根是便携目录下的 `projects`，每个工程中通常有 `film.html`、`assets` 和 `exports`。备份时复制**整个工程文件夹**，包括 `.vlogcut`，不要只复制 HTML。
+2. 在「媒体素材」点 **导入素材**，选两段短视频拖入主视频轨。
+3. 播放一次，选中镜头可在右侧微调入出点、调色、字幕预设（推荐中文防孤字 `subtitle-pill-cn` 或无框映画 `subtitle-cinema-cn`）和音量。
+4. 点 **保存工程**（`Ctrl+S`）。切到其他工程再切回确认保存生效。
+5. 右上角点 **导出 → 导出 MP4**。默认优先自动选择显卡硬件编码（NVIDIA `h264_nvenc` / `hevc_nvenc`）并启用 1080p 分段 Smart Render 加速复用。默认工程目录位于便携目录下的 `projects/`；备份时请复制整个工程文件夹（含 `.vlogcut`）。
 
-## 3. 接入你自己的 Agent（可选）
+## 3. 接入你自己的 Agent（16 款主流客户端 + 通用 MCP）
 
-VlogCut 不附带模型、API Key 或订阅额度。MCP 是 Agent 调用剪辑工具的连接；Skill 是告诉它如何看片、选材和保护人工编辑的说明。**提示词发到外部 Agent 的聊天框，不是 VlogCut 里。**
+VlogCut 不附带模型、API Key 或订阅额度。**提示词发到外部 Agent 的聊天框，不是 VlogCut 里。**
 
-先安装并运行一次客户端，再完全退出。打开 VlogCut → **AI 接入** → 检查 FFmpeg、FFprobe 和 MCP 工具数 → 选择客户端 → 核对配置文件、Skill 路径和工程目录 → 点击「接入」并确认。重启客户端，保留 VlogCut 窗口。每次只配置选中的客户端。
+先安装并运行一次目标客户端，再完全退出。打开 VlogCut → 右上角 **AI 接入** → 检查 FFmpeg、FFprobe 与 MCP 工具数（应为 `12` 个工具）→ 选择已检测到的客户端（或展开「更多支持的主流客户端」）→ 核对路径并确认写入 → 重启客户端。
 
-| 客户端 | 默认接入位置与注意事项 |
+| 分类 | 支持一键接入的客户端 |
 |---|---|
-| Codex | `~/.codex/config.toml`，优先使用 `CODEX_HOME`。确认界面所示位置与自己使用的实例相同。 |
-| Antigravity | `~/.gemini/config/mcp_config.json`。不同版本目录可能不同，不匹配时改用手动合并。 |
-| DeepSeek Harness 桌面版 | `~/.dsh/profiles/desktop/cordis.patch.yml`，支持 `DSH_HOME`。要求宿主支持 `@deepseek-ai/dsh-mcp-manager/server` 独立行，不修改 Web 或 headless 配置。 |
-| Claude Code | 默认 `~/.claude.json` 用户级 MCP 和 `~/.claude/skills/vlogcut/`，支持 `CLAUDE_CONFIG_DIR`。不是 Claude Desktop。 |
+| **国内主流（7 款）** | DeepSeek Harness、Trae（CN / 国际版双变体）、Qwen Code、Kimi Code（新 / 旧版双目录）、CodeBuddy、Qoder（国际 / CN）、iFlow CLI |
+| **国际主流（9 款）** | Codex、Claude Code、Gemini CLI、OpenCode、Antigravity、Cursor、Windsurf、VS Code、Claude Desktop |
+| **通用 / 其他客户端** | 选择「通用 / 其他 Agent」：一键复制标准 JSON（`mcpServers`）、VS Code（`servers`）、OpenCode（`mcp local`）、TOML（`mcp_servers`）、环境变量或通用剪辑指令；也支持 `bin\vlogcut-cli.exe setup-agents --apply --target generic --config-path <配置文件>` |
 
-`~` 指用户主目录。若未识别目录或已有同名服务，不要重复添加。展开「查看或复制手动配置」，仅合并 VlogCut 相关条目，不要用示例覆盖整个配置。手动配置时也要核对当前端口和实际解压路径。
+> 双版本客户端（Trae CN/国际版、Kimi 新/旧版、Qoder 国际/CN）在存在已有安装记录时均可准确识别与一键恢复，路径变化后须先刷新再确认写入，防止误写目标。
 
-**检查连接**：把下面这段发给 Agent。
+**检查连接**（发给外部 Agent）：
 
 > 请调用 VlogCut 的 vlog_list_projects。只告诉我连接模式、工作台地址和工程名称，不要改动工程。如果找不到工具，请直接说明，不要模拟结果。
 
-返回 `live-studio` 且能看见 `first-cut` 才表示连接到预期工作台。`headless` 是后台模式，不代表已连上窗口。面板显示 12 个工具只是本机自检成功，不代表外部客户端已授权或已加载。
+返回 `live-studio` 且能看到 `first-cut` 才表示连上当前桌面工作台。
 
-## 4. 让 Agent 做第一版，不要让它猜故事
+## 4. 让 Agent 按风格库剪辑，同时保护你的修改
 
-以下三段分开发，先看每一步结果。把 `first-cut` 换成实际工程名称。先用不含隐私的测试素材，不要给陌生 Agent 整个磁盘的访问权。
+VlogCut Beta 2 内置 **12 套本地风格提示词卡（L0–L3）** 与 **4 个按需休眠模块**，外部 Agent 握手时自动获得路由索引：
 
-**第一步：只看，不剪**
+- **第一步：只看素材，不改时间轴**
+  > 用 VlogCut 检查 first-cut，只做初检。先观察真实画面和声音，再告诉我它最适合哪一套本地风格卡（不要加多余文字或彩框），暂不改动时间轴。
+- **第二步：先看预演，确认再应用**
+  > 按你刚才推荐的风格整理一条约 20 秒的横屏记录，先给我可播放的预演和备选镜头，确认前不要应用到时间轴。
+- **第三步：你在 Studio 手改后让 AI 接着改**
+  > 我刚在 Studio 里手动微调并锁定了几段镜头，请先调用 timeline.catch_up 读取我的修改和批注，只做局部增量调整，不要覆盖我的修改。
 
-> 用 VlogCut 检查 first-cut。先确认工程，只做初检，不改时间轴。按源时间列出画面事实、可能的解释、没看清或没听到的地方。找出重复片段和可能漏掉的短动作。没有实际观察的内容不要确认。
+## 5. 本地风格知识库与安全更新（默认纯离线）
 
-**第二步：看粗剪预览**
+VlogCut 采用三层隔离目录，**默认纯离线运行，绝不静默后台联网**：
 
-> 用已确认的素材做一条自然的横屏日常 Vlog，目标 20 秒，素材不足可以更短。按事情发生的过程组织，保留原声、完整动作和对白，不编故事、不加配乐、不重复凑时长。先给我可播放的预演和备选，不要应用到正式时间轴。
+1. **出厂内置层**（`assets/editorial-knowledge/`）：随软件包提供，断网满血可用。
+2. **官方校验更新层**（`~/.vlogcut/knowledge-packs/official/`）：仅在你手动触发时从官方 GitHub 清单（`https://raw.githubusercontent.com/yangzhiganlu816/VlogCut/main/assets/skills-manifest.json`）拉取，先经 **SHA-256 校验 + 防冲突与防外部框架污染闸门**，通过后才原子切换。
+3. **用户自定义层**（`~/.vlogcut/knowledge-packs/custom/`）：存放你用「参考片学风格」沉淀的风格卡，官方更新与回滚**永不触碰**。
 
-**第三步：确认和接管**
+**两种操作方式**：
+- **桌面端**：打开「AI 接入」→ 展开底部 **「本地风格知识库与安全更新（默认离线）」** → 可填写可选代理或自定义镜像清单 URL → 手动点「检查 GitHub 更新」→ 确认变更后点「校验并应用更新」；随时可点「回滚版本」。
+- **命令行（CLI）**：
+  ```powershell
+  .\bin\vlogcut-cli.exe skills status
+  .\bin\vlogcut-cli.exe skills check --proxy http://127.0.0.1:7890
+  .\bin\vlogcut-cli.exe skills update --proxy http://127.0.0.1:7890
+  .\bin\vlogcut-cli.exe skills rollback
+  # 也可设置 VLOGCUT_SKILLS_REGISTRY_URL 指向自己的镜像清单，或用 --to-factory 回退至出厂内置库
+  ```
 
-> 我已看过这版预演。先核对素材、精选、决策与时间轴版本。没有变化才应用刚才的版本；如有冲突请停止，让我重新预览。应用后告诉我每个片段来自哪里，不要自动发布。
+## 6. 常见问题、缓存与升级
 
-也可以自己在「AI 粗剪 → 草稿」选中方案，查看预演后点「接受预演」。两种方式选一种。选中有备选的片段后，在右侧来源面板选择「替换备选 Take」。片段变短时可点「闭合本轨此处空隙」，再核对独立音轨。最后按第 2 节保存并导出。
-
-## 5. 常见问题、恢复和升级
-
-| 现象 | 先做什么 |
+| 现象 | 解决方法 |
 |---|---|
-| 启动失败或目录不可写 | 确认完整解压、空间足够；换到自己的可写目录。启动日志在 `%LOCALAPPDATA%\VlogCut\logs`。 |
-| 显示 headless 或工程列表不对 | 保留一个工作台，刷新 AI 接入，检查实际端口、目录和客户端配置，重启客户端后再测。不要对错误工程执行写入。 |
-| 模型只能读文字 | 可用已有文稿和技术信息；截图不能让纯文字模型获得视觉能力。能看图的模型可用概览和连续帧。 |
-| 预演已失效 | 有人改了素材、选择或时间轴。重新读取工程并生成新预演，不要强行重放旧请求。 |
-| 音量改了但听感不同 | 检查导出的响度标准化；要对比原始增益可选「保持原混音电平」。 |
-| 不再使用 AI 接入 | 退出客户端，回到「AI 接入」选原客户端，点「恢复原配置」。本次安装后由你改过的配置或 Skill 可能需要手动合并。Claude Code 只撤回本工具条目，不整份回滚账户文件。 |
+| 启动失败或目录不可写 | 确认完整解压到可写目录；日志位于 `%LOCALAPPDATA%\VlogCut\logs`。 |
+| C 盘空间偏小，缓存想放 D/E 盘 | 启动前设置环境变量 `VLOGCUT_CACHE_DIR=D:\VlogCut-Cache` 或 CLI 传 `--cache-dir <目录>`；用 `bin\vlogcut-cli.exe doctor` 可查看各盘剩余空间预警。 |
+| 某客户端提示已有旧版配置 | 退出客户端后在「AI 接入」点「恢复原配置」，刷新后再重新接入；升级 Beta 2 后建议刷新一次以同步新版 `SKILL.md` 与 `director-protocol.md`。 |
+| GitHub 检查风格库超时 | 国内网络请在面板或 CLI 填写可用代理（如 `--proxy http://127.0.0.1:7890`），或继续纯离线使用内置 40 份知识卡。 |
+| 导出时提示画面空隙 | 先取消并核对空隙时间段；如是有意黑场留白再确认继续。 |
 
-**从 RC1 升级**：先备份整个旧工程目录和客户端配置，将 Beta 1 解压到新目录。关闭旧程序后，复制一个工程副本到新 `projects`，验证可重开、播放、导出。RC1 的旧配置不会自动迁移；如检测到已有条目，请核对旧路径并手动合并。确认之前不要删除旧版。
+**从 Beta 1 升级到 Beta 2**：先备份 `projects/` 与客户端配置，将 Beta 2 解压到新目录，确认可正常打开工程副本并播放导出后，再在「AI 接入」刷新客户端 Skill 副本。
 
-**隐私与反馈**：剪辑和渲染在本机执行，但外部 Agent 可能将收到的证据传给其服务商。不要在公开 Issue 中上传私人视频、配置文件、密钥或完整日志。报告时请提供版本、系统、操作步骤、预期、实际结果和脱敏截图，优先使用合成素材复现。
+**隐私与反馈**：不要在公开 Issue 中上传私人视频、API Key 或未脱敏配置；优先使用合成素材复现问题并注明系统与版本。

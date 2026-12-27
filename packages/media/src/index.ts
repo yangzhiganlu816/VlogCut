@@ -25,4 +25,5 @@ export * from './perception/music-structure.js';
 export * from './perception/beat-grid.js';
 export * from './perception/audio-events.js';
 export * from './perception/ambience.js';
+export * from './cache-dir.js';
 export * from './preview-cache.js';

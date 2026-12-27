@@ -102,10 +102,10 @@ interface EditorState {
   flushEdits:()=>Promise<boolean>;
   init: () => Promise<void>;
   connectWs: () => void;
-  selectProject: (id: string) => Promise<void>;
-  createProject: (name: string, width?: number, height?: number) => Promise<void>;
-  saveProjectLocal: (next: ProjectDocument, summary?: string) => Promise<void>;
-  saveFilmHtml: (html: string) => Promise<void>;
+  selectProject: (id: string, opts?: { preserveView?: boolean }) => Promise<boolean>;
+  createProject: (name: string, width?: number, height?: number) => Promise<boolean>;
+  saveProjectLocal: (next: ProjectDocument, summary?: string) => Promise<boolean>;
+  saveFilmHtml: (html: string) => Promise<boolean>;
   runOp: (payload: Record<string, unknown>, options?: { silent?: boolean }) => Promise<unknown>;
   previewAndCommitClip: (clipId: string, patch: ClipPatch, debounceMs?: number) => void;
   uploadFiles: (files: FileList | File[]) => Promise<void>;
@@ -150,7 +150,19 @@ interface EditorState {
 
 let wsInstance: WebSocket | null = null;
 let wsHasConnected = false;
+let wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let selectProjectSeq = 0;
 let toastCounter = 0;
+
+async function readJsonSafe(res: Response): Promise<Record<string, unknown>> {
+  const text = await res.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return { error: text.slice(0, 180) };
+  }
+}
 const pendingClipPatches = new Map<
   string,
   { projectId: string; clipId: string; patch: ClipPatch; timer: ReturnType<typeof setTimeout> }
@@ -206,13 +218,27 @@ export const useEditorStore = create<EditorState>((set, get) => {
       clearTimeout(item.timer);
       try {
         const result = await get().runOp({type:'update_clip', clipId:item.clipId, patch:item.patch}, {silent:true});
-        if (!result) return false;
+        if (!result) {
+          // Avoid deadlocking the entire editor when the server rejects a stale/locked patch.
+          if (pendingClipPatches.get(key) === item) pendingClipPatches.delete(key);
+          if (get().activeProjectId === id) {
+            try {
+              const r = await fetch(`/api/projects/${encodeURIComponent(id)}`);
+              if (r.ok && get().activeProjectId === id) applySnapshot((await r.json()) as SnapshotResponse);
+            } catch { /* ignore refresh failure */ }
+          }
+          return false;
+        }
         if (pendingClipPatches.get(key) === item) {
           pendingClipPatches.delete(key);
           const saved = (result as { snapshot?: SnapshotResponse }).snapshot;
           if (saved && get().activeProjectId === id && get().revision === saved.revision) applySnapshot(saved);
         }
-      } catch { get().showToast('保存失败，请重试', 'red'); return false; }
+      } catch {
+        if (pendingClipPatches.get(key) === item) pendingClipPatches.delete(key);
+        get().showToast('保存失败，请重试', 'red');
+        return false;
+      }
     }
     return true;
   };
@@ -366,6 +392,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
       wsInstance = ws;
 
       ws.onopen = () => {
+        if (wsReconnectTimer) {
+          clearTimeout(wsReconnectTimer);
+          wsReconnectTimer = null;
+        }
         const reconnected = wsHasConnected;
         wsHasConnected = true;
         set((s) => ({
@@ -374,8 +404,14 @@ export const useEditorStore = create<EditorState>((set, get) => {
         }));
       };
       ws.onclose = () => {
+        if (wsInstance === ws) wsInstance = null;
         set({ wsConnected: false });
-        setTimeout(() => get().connectWs(), 2000);
+        if (!wsReconnectTimer) {
+          wsReconnectTimer = setTimeout(() => {
+            wsReconnectTimer = null;
+            get().connectWs();
+          }, 2000);
+        }
       };
       ws.onmessage = (ev) => {
         try {
@@ -390,8 +426,15 @@ export const useEditorStore = create<EditorState>((set, get) => {
             if (p.projectId === get().activeProjectId && p.snapshot) {
               applySnapshot(p.snapshot);
               set((s) => ({ reviewSyncVersion: s.reviewSyncVersion + 1 }));
-              if (p.source === 'antigravity' || p.source === 'codex' || p.source === 'dsh' || p.source === 'claude-code' || p.source === 'system') {
-                const tag = p.source === 'antigravity' ? 'Antigravity' : p.source === 'codex' ? 'Codex' : p.source === 'dsh' ? 'DeepSeek Harness' : p.source === 'claude-code' ? 'Claude Code' : 'OpenFilm';
+              if (p.source && p.source !== 'human') {
+                const displayAlias: Record<string, string> = {
+                  dsh: 'DeepSeek Harness',
+                  'claude-code': 'Claude Code',
+                  'mcp-client': 'MCP Agent',
+                  cli: 'CLI',
+                  system: 'OpenFilm',
+                };
+                const tag = displayAlias[p.source] ?? p.source;
                 get().showToast(`${tag} 已同步: ${p.summary}`, 'cyan');
               }
             }
@@ -411,7 +454,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
               set((s) => ({ decisionsSyncVersion: s.decisionsSyncVersion + 1 }));
             }
           } else if (msg.event === 'render:progress') {
-            set({ renderJob: msg.payload as unknown as RenderJobState });
+            const job = msg.payload as unknown as RenderJobState;
+            if (!job.projectId || job.projectId === get().activeProjectId) {
+              set({ renderJob: job });
+            }
           } else if (msg.event === 'ai:cursor') {
             const p = msg.payload as { projectId: string; cursor: AiCursorState };
             if (p.projectId === get().activeProjectId) {
@@ -419,8 +465,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
             }
           } else if (msg.event === 'studio:seek') {
             const p = msg.payload as { projectId: string; time: number };
-            if (p.projectId === get().activeProjectId) {
-              set({ playhead: p.time });
+            if (p.projectId === get().activeProjectId && Number.isFinite(p.time)) {
+              set({ playhead: Math.max(0, p.time) });
             }
           } else if (msg.event === 'proxy:updated') {
             const p = msg.payload as {
@@ -450,63 +496,120 @@ export const useEditorStore = create<EditorState>((set, get) => {
       };
     },
 
-    selectProject: async (id) => {
-      if (!await flushPending()) return;
-      const snap = (await fetch(`/api/projects/${encodeURIComponent(id)}`).then((r) => r.json())) as SnapshotResponse;
-      applySnapshot(snap);
-      set({ region:undefined,timeRange:undefined,playhead: 0, isPlaying: false, selectedClipId: null, selectedClipIds: [], selectedTrackId: null });
+    selectProject: async (id, opts) => {
+      if (!opts?.preserveView && !await flushPending()) return false;
+      const seq = ++selectProjectSeq;
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(id)}`);
+        const data = await readJsonSafe(res);
+        if (seq !== selectProjectSeq) return false;
+        if (!res.ok || !data.project) {
+          get().showToast(String(data.error || '无法加载工程'), 'red');
+          return false;
+        }
+        applySnapshot(data as unknown as SnapshotResponse);
+        if (!opts?.preserveView) {
+          const curJob = get().renderJob;
+          set({
+            region: undefined,
+            timeRange: undefined,
+            playhead: 0,
+            isPlaying: false,
+            selectedClipId: null,
+            selectedClipIds: [],
+            selectedTrackId: null,
+            aiCursor: null,
+            ...(curJob && curJob.projectId !== id ? { renderJob: null } : {}),
+          });
+        }
+        return true;
+      } catch (err) {
+        if (seq === selectProjectSeq) get().showToast(`加载工程失败: ${String(err)}`, 'red');
+        return false;
+      }
     },
 
     createProject: async (name, width = 1920, height = 1080) => {
-      if (!await flushPending()) return;
-      const res = await fetch('/api/projects', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, width, height }),
-      });
-      const snap = (await res.json()) as SnapshotResponse;
-      const listRes = await fetch('/api/projects').then((r) => r.json());
-      set({ projects: listRes.projects ?? [] });
-      applySnapshot(snap);
-      set({ region:undefined,timeRange:undefined,playhead: 0, selectedClipId: null, selectedClipIds: [], selectedTrackId: null });
-      get().showToast(`已创建项目「${name}」`);
+      if (!await flushPending()) return false;
+      try {
+        const res = await fetch('/api/projects', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, width, height }),
+        });
+        const data = await readJsonSafe(res);
+        if (!res.ok || !data.project) {
+          get().showToast(String(data.error || '创建项目失败'), 'red');
+          return false;
+        }
+        const listRes = await fetch('/api/projects');
+        if (listRes.ok) {
+          const listData = await readJsonSafe(listRes);
+          set({ projects: (listData.projects as ProjectSummary[]) ?? [] });
+        }
+        applySnapshot(data as unknown as SnapshotResponse);
+        set({ region:undefined,timeRange:undefined,playhead: 0, isPlaying: false, selectedClipId: null, selectedClipIds: [], selectedTrackId: null, aiCursor: null, renderJob: null });
+        get().showToast(`已创建项目「${name}」`);
+        return true;
+      } catch (err) {
+        get().showToast(`创建项目失败: ${String(err)}`, 'red');
+        return false;
+      }
     },
 
     saveProjectLocal: async (next, summary = '编辑时间轴') => {
       const id = get().activeProjectId;
-      if (!id) return;
+      if (!id) return false;
+      const prevProject = get().project;
+      if (pendingClipPatches.size > 0 && !await flushPending()) return false;
       set({ project: next });
-      const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project: next, source: 'human', summary, expectedRevision: get().revision }),
-      });
-      if (!res.ok) {
-        const err = await res.json();
-        if (get().activeProjectId === id && err.error?.includes('时间轴已更新')) await get().selectProject(id);
-        get().showToast(err.error || '保存失败', 'red');
-        return;
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project: next, source: 'human', summary, expectedRevision: get().revision }),
+        });
+        const data = await readJsonSafe(res);
+        if (!res.ok) {
+          const msg = String(data.error || '保存失败');
+          if (get().activeProjectId === id) {
+            if (msg.includes('时间轴已更新')) await get().selectProject(id, { preserveView: true });
+            else if (prevProject) set({ project: prevProject });
+          }
+          get().showToast(msg, 'red');
+          return false;
+        }
+        if (get().activeProjectId === id && data.project) applySnapshot(data as unknown as SnapshotResponse);
+        return true;
+      } catch (err) {
+        if (get().activeProjectId === id && prevProject) set({ project: prevProject });
+        get().showToast(`保存失败: ${String(err)}`, 'red');
+        return false;
       }
-      const snap = (await res.json()) as SnapshotResponse;
-      if (get().activeProjectId === id) applySnapshot(snap);
     },
 
     saveFilmHtml: async (filmHtml) => {
       const id = get().activeProjectId;
-      if (!id) return;
-      const res = await fetch(`/api/projects/${encodeURIComponent(id)}/film-html`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filmHtml, source: 'human' }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        get().showToast(data.error || 'film.html 解析错误', 'red');
-        return;
+      if (!id) return false;
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(id)}/film-html`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filmHtml, source: 'human', expectedRevision: get().revision }),
+        });
+        const data = await readJsonSafe(res);
+        if (!res.ok) {
+          get().showToast(String(data.error || 'film.html 解析错误'), 'red');
+          return false;
+        }
+        if (get().activeProjectId !== id) return true;
+        if (data.project) applySnapshot(data as unknown as SnapshotResponse);
+        get().showToast('已保存 film.html 并同步时间轴');
+        return true;
+      } catch (err) {
+        get().showToast(`保存 film.html 失败: ${String(err)}`, 'red');
+        return false;
       }
-      if (get().activeProjectId !== id) return;
-      applySnapshot(data as SnapshotResponse);
-      get().showToast('已保存 film.html 并同步时间轴');
     },
 
     runOp: async (payload, options) => {
@@ -518,9 +621,9 @@ export const useEditorStore = create<EditorState>((set, get) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ source: 'human', ...payload }),
       });
-      const data = await res.json();
+      const data = await readJsonSafe(res);
       if (!res.ok) {
-        get().showToast(data.error || '操作失败', 'red');
+        get().showToast(String(data.error || '操作失败'), 'red');
         return null;
       }
       if (id !== get().activeProjectId) return data;
@@ -537,7 +640,7 @@ export const useEditorStore = create<EditorState>((set, get) => {
           activity: (data.snapshot as SnapshotResponse).activity,
         });
       }
-      if (data.summary && !options?.silent) get().showToast(data.summary);
+      if (data.summary && !options?.silent) get().showToast(String(data.summary));
       return data;
     },
 
@@ -599,14 +702,22 @@ export const useEditorStore = create<EditorState>((set, get) => {
       for (const f of Array.from(files)) {
         form.append('files', f);
       }
-      const res = await fetch(`/api/projects/${encodeURIComponent(id)}/media/upload`, {
-        method: 'POST',
-        body: form,
-      });
-      const data = await res.json();
-      if (res.ok && data.mediaFiles) {
-        set({ mediaFiles: data.mediaFiles });
-        get().showToast(`已导入 ${data.uploaded?.length ?? 0} 个素材文件`);
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(id)}/media/upload`, {
+          method: 'POST',
+          body: form,
+        });
+        const data = await readJsonSafe(res);
+        if (!res.ok) {
+          get().showToast(String(data.error || '素材导入失败'), 'red');
+          return;
+        }
+        if (get().activeProjectId === id && Array.isArray(data.mediaFiles)) {
+          set({ mediaFiles: data.mediaFiles as MediaFileInfo[] });
+          get().showToast(`已导入 ${Array.isArray(data.uploaded) ? data.uploaded.length : 0} 个素材文件`);
+        }
+      } catch (err) {
+        get().showToast(`素材导入失败: ${String(err)}`, 'red');
       }
     },
 
@@ -615,43 +726,65 @@ export const useEditorStore = create<EditorState>((set, get) => {
       if (!id || !files.length) return;
       const fd = new FormData();
       for (const f of Array.from(files)) fd.append('files', f);
-      const res = await fetch(`/api/projects/${encodeURIComponent(id)}/luts/upload`, {
-        method: 'POST',
-        body: fd,
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        get().showToast(data.error || 'LUT 导入失败，请确认是有效的 .cube 文件', 'red');
-        return;
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(id)}/luts/upload`, {
+          method: 'POST',
+          body: fd,
+        });
+        const data = await readJsonSafe(res);
+        if (!res.ok) {
+          get().showToast(String(data.error || 'LUT 导入失败，请确认是有效的 .cube 文件'), 'red');
+          return;
+        }
+        if (get().activeProjectId === id) {
+          set({ luts: (data.luts as LutFileInfo[]) ?? [] });
+          get().showToast(`已导入 ${Array.isArray(data.uploaded) ? data.uploaded.length : 1} 个 .cube 3D LUT`);
+        }
+      } catch (err) {
+        get().showToast(`LUT 导入失败: ${String(err)}`, 'red');
       }
-      set({ luts: data.luts ?? [] });
-      get().showToast(`已导入 ${Array.isArray(data.uploaded) ? data.uploaded.length : 1} 个 .cube 3D LUT`);
     },
 
     generateDemoMedia: async () => {
       const id = get().activeProjectId;
       if (!id) return;
-      const res = await fetch(`/api/projects/${encodeURIComponent(id)}/media/generate-demo`, { method: 'POST' });
-      const data = await res.json();
-      if (res.ok && data.mediaFiles) {
-        set({ mediaFiles: data.mediaFiles });
-        get().showToast('演示素材已就绪');
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(id)}/media/generate-demo`, { method: 'POST' });
+        const data = await readJsonSafe(res);
+        if (!res.ok) {
+          get().showToast(String(data.error || '生成演示素材失败'), 'red');
+          return;
+        }
+        if (get().activeProjectId === id && Array.isArray(data.mediaFiles)) {
+          set({ mediaFiles: data.mediaFiles as MediaFileInfo[] });
+          get().showToast('演示素材已就绪');
+        }
+      } catch (err) {
+        get().showToast(`生成演示素材失败: ${String(err)}`, 'red');
       }
     },
 
     generateProxies: async (force = false) => {
       const id = get().activeProjectId;
       if (!id) return;
-      const res = await fetch(`/api/projects/${encodeURIComponent(id)}/media/generate-proxies`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ force, async: true }),
-      });
-      const data = await res.json();
-      if (res.ok && data.mediaFiles) {
-        set({ mediaFiles: data.mediaFiles });
-        const count = Array.isArray(data.queued) ? data.queued.length : 0;
-        get().showToast(count > 0 ? `已启动 RTX NVENC 后台生成 ${count} 路 540p 代理流` : '暂无可生成代理的视频素材');
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(id)}/media/generate-proxies`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ force, async: true }),
+        });
+        const data = await readJsonSafe(res);
+        if (!res.ok) {
+          get().showToast(String(data.error || '生成代理流失败'), 'red');
+          return;
+        }
+        if (get().activeProjectId === id && Array.isArray(data.mediaFiles)) {
+          set({ mediaFiles: data.mediaFiles as MediaFileInfo[] });
+          const count = Array.isArray(data.queued) ? data.queued.length : 0;
+          get().showToast(count > 0 ? `已启动后台生成 ${count} 路 540p 代理流` : '暂无可生成代理的视频素材');
+        }
+      } catch (err) {
+        get().showToast(`生成代理流失败: ${String(err)}`, 'red');
       }
     },
 
@@ -675,15 +808,23 @@ export const useEditorStore = create<EditorState>((set, get) => {
     addAnnotation: async (input) => {
       const id = get().activeProjectId;
       if (!id) return;
-      const res = await fetch(`/api/projects/${encodeURIComponent(id)}/annotations`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ author: 'human', ...input }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        set((s) => ({ annotations: [data.annotation, ...s.annotations], pinMode: false }));
-        get().showToast('已钉住批注，Antigravity / Codex 可读取处理');
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(id)}/annotations`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ author: 'human', ...input }),
+        });
+        const data = await readJsonSafe(res);
+        if (!res.ok) {
+          get().showToast(String(data.error || '添加批注失败'), 'red');
+          return;
+        }
+        if (get().activeProjectId === id && data.annotation) {
+          set((s) => ({ annotations: [data.annotation as AiAnnotation, ...s.annotations], pinMode: false }));
+          get().showToast('已钉住批注，Antigravity / Codex 可读取处理');
+        }
+      } catch (err) {
+        get().showToast(`添加批注失败: ${String(err)}`, 'red');
       }
     },
 
@@ -691,45 +832,74 @@ export const useEditorStore = create<EditorState>((set, get) => {
       const id = get().activeProjectId;
       if (!id) return;
       const nextStatus = ann.status === 'open' ? 'resolved' : 'open';
-      const res = await fetch(`/api/projects/${encodeURIComponent(id)}/annotations/${encodeURIComponent(ann.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: nextStatus }),
-      });
-      if (res.ok) {
-        set((s) => ({
-          annotations: s.annotations.map((a) => (a.id === ann.id ? { ...a, status: nextStatus } : a)),
-        }));
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(id)}/annotations/${encodeURIComponent(ann.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: nextStatus, source: 'human' }),
+        });
+        const data = await readJsonSafe(res);
+        if (!res.ok) {
+          get().showToast(String(data.error || '更新批注状态失败'), 'red');
+          return;
+        }
+        if (get().activeProjectId === id) {
+          set((s) => ({
+            annotations: s.annotations.map((a) => (a.id === ann.id ? { ...a, status: nextStatus } : a)),
+          }));
+        }
+      } catch (err) {
+        get().showToast(`更新批注状态失败: ${String(err)}`, 'red');
       }
     },
 
     deleteAnnotation: async (annId) => {
       const id = get().activeProjectId;
       if (!id) return;
-      await fetch(`/api/projects/${encodeURIComponent(id)}/annotations/${encodeURIComponent(annId)}`, {
-        method: 'DELETE',
-      });
-      set((s) => ({ annotations: s.annotations.filter((a) => a.id !== annId) }));
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(id)}/annotations/${encodeURIComponent(annId)}`, {
+          method: 'DELETE',
+        });
+        const data = await readJsonSafe(res);
+        if (!res.ok) {
+          get().showToast(String(data.error || '删除批注失败'), 'red');
+          return;
+        }
+        if (get().activeProjectId === id) {
+          set((s) => ({ annotations: s.annotations.filter((a) => a.id !== annId) }));
+        }
+      } catch (err) {
+        get().showToast(`删除批注失败: ${String(err)}`, 'red');
+      }
     },
 
     updateShotbookGate: async (itemId, gateStatus) => {
       const id = get().activeProjectId;
       if (!id) return;
-      const res = await fetch(
-        `/api/projects/${encodeURIComponent(id)}/shotbook/${encodeURIComponent(itemId)}`,
-        {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ gateStatus, source: 'human' }),
+      try {
+        const res = await fetch(
+          `/api/projects/${encodeURIComponent(id)}/shotbook/${encodeURIComponent(itemId)}`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ gateStatus, source: 'human' }),
+          }
+        );
+        const data = await readJsonSafe(res);
+        if (!res.ok) {
+          get().showToast(String(data.error || '更新施工单状态失败'), 'red');
+          return;
         }
-      );
-      if (res.ok) {
-        set((s) => ({
-          shotbook: s.shotbook.map((item) =>
-            item.id === itemId ? { ...item, gateStatus } : item
-          ),
-        }));
-        get().showToast(`施工单镜头状态已更新为 ${gateStatus}`);
+        if (get().activeProjectId === id) {
+          set((s) => ({
+            shotbook: s.shotbook.map((item) =>
+              item.id === itemId ? { ...item, gateStatus } : item
+            ),
+          }));
+          get().showToast(`施工单镜头状态已更新为 ${gateStatus}`);
+        }
+      } catch (err) {
+        get().showToast(`更新施工单状态失败: ${String(err)}`, 'red');
       }
     },
 
@@ -737,14 +907,20 @@ export const useEditorStore = create<EditorState>((set, get) => {
       if (!await flushPending()) return;
       const id = get().activeProjectId;
       if (!id) return;
-      const res = await fetch(`/api/projects/${encodeURIComponent(id)}/render`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(opts),
-      });
-      const data = await res.json();
-      if (res.ok && data.job) {
-        set({ renderJob: data.job });
+      try {
+        const res = await fetch(`/api/projects/${encodeURIComponent(id)}/render`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(opts),
+        });
+        const data = await readJsonSafe(res);
+        if (!res.ok) {
+          get().showToast(String(data.error || '启动导出失败'), 'red');
+          return;
+        }
+        if (data.job) set({ renderJob: data.job as RenderJobState });
+      } catch (err) {
+        get().showToast(`启动导出失败: ${String(err)}`, 'red');
       }
     },
 
@@ -849,8 +1025,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
           avoidOverlap: false,
         };
       });
-      await get().runOp({ type: 'batch_edit', ops });
-      get().showToast(`已在 ${baseAt.toFixed(2)}s 粘贴 ${clipboardClips.length} 个片段`);
+      const result = await get().runOp({ type: 'batch_edit', ops });
+      if (result) get().showToast(`已在 ${baseAt.toFixed(2)}s 粘贴 ${clipboardClips.length} 个片段`);
     },
 
     copySelectedGrade: () => {
@@ -913,7 +1089,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
       if (targets.length === 1) {
         const t = targets[0];
         const ripple = forceRipple !== undefined ? forceRipple : mainTrackMagnet && t.trackId === 'track-main';
-        await get().runOp({ type: 'delete_clip', clipId: t.clipId, ripple });
+        const res = await get().runOp({ type: 'delete_clip', clipId: t.clipId, ripple });
+        if (!res) return;
       } else {
         // Delete in descending `at` order so ripple shifts never collide on the same track
         targets.sort((a, b) => b.at - a.at);
@@ -922,7 +1099,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
           clipId: t.clipId,
           ripple: forceRipple !== undefined ? forceRipple : mainTrackMagnet && t.trackId === 'track-main',
         }));
-        await get().runOp({ type: 'batch_edit', ops }, { silent: true });
+        const res = await get().runOp({ type: 'batch_edit', ops }, { silent: true });
+        if (!res) return;
         get().showToast(`已批量删除 ${targets.length} 个片段`);
       }
       set({ selectedClipId: null, selectedClipIds: [], selectedTrackId: null });
@@ -940,8 +1118,8 @@ export const useEditorStore = create<EditorState>((set, get) => {
         clipId,
         ...patch,
       }));
-      await get().runOp({ type: 'batch_edit', ops }, { silent: Boolean(summary) });
-      if (summary) get().showToast(summary);
+      const res = await get().runOp({ type: 'batch_edit', ops }, { silent: Boolean(summary) });
+      if (res && summary) get().showToast(summary);
     },
 
     selectAllClips: () => {
@@ -989,7 +1167,10 @@ export const useEditorStore = create<EditorState>((set, get) => {
         };
       }),
     setEditingTextClipId: (editingTextClipId) => set({ editingTextClipId }),
-    setPlayhead: (t) => set({ playhead: Math.max(0, Number(t.toFixed(3))) }),
+    setPlayhead: (t) => {
+      if (!Number.isFinite(t)) return;
+      set({ playhead: Math.max(0, Number(t.toFixed(3))) });
+    },
     setIsPlaying: (isPlaying) =>
       set((s) => ({ isPlaying, playbackRate: isPlaying ? s.playbackRate : 1 })),
     setPlaybackRate: (playbackRate) => set({ playbackRate }),

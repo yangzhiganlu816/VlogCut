@@ -1,0 +1,163 @@
+{
+  "schemaVersion": "beta2-rubric-1.0",
+  "paritySource": "packages/core/src/director/aesthetic-review.ts#BLIND_RUBRIC_WEIGHTS",
+  "totalWeight": 100,
+  "scoreRange": {
+    "min": 0,
+    "max": 10
+  },
+  "weightedScoreRange": {
+    "min": 0,
+    "max": 100
+  },
+  "formula": "sum(score_i * weight_i) / 10",
+  "dimensions": [
+    {
+      "key": "materialSelection",
+      "aliasKey": "material_selection",
+      "labelZh": "素材理解与选择",
+      "weight": 20,
+      "criteria": "Best takes selected, NG/blurry spans excluded, non-overlapping spans, authentic expression & protected moments preserved."
+    },
+    {
+      "key": "narrativeStructure",
+      "aliasKey": "narrative_structure",
+      "labelZh": "叙事结构",
+      "weight": 15,
+      "criteria": "Clear opening, progression, and closing; causal/temporal coherence; zero fabricated conflict or ungrounded claims."
+    },
+    {
+      "key": "editingRhythm",
+      "aliasKey": "editing_pacing",
+      "labelZh": "剪辑节奏",
+      "weight": 15,
+      "criteria": "Natural breathing room, non-mechanical duration variance, intact action beats and dialogue sentences."
+    },
+    {
+      "key": "visualAesthetic",
+      "aliasKey": "visual_aesthetics",
+      "labelZh": "视觉审美",
+      "weight": 15,
+      "criteria": "Anti-template restraint, mobile readability, clear typography/color hierarchy, and purposeful OpenFilm graphics."
+    },
+    {
+      "key": "shotContinuity",
+      "aliasKey": "shot_transitions",
+      "labelZh": "镜头衔接",
+      "weight": 10,
+      "criteria": "Shot-scale progression, motion direction and sightline continuity, motivated transitions without meaningless effects."
+    },
+    {
+      "key": "soundDesign",
+      "aliasKey": "sound_design",
+      "labelZh": "声音设计",
+      "weight": 10,
+      "criteria": "Clear dialogue/voiceover, natural J/L-cuts & ambience bridges, zero sudden volume jumps, zero unauthorized synthetic BGM."
+    },
+    {
+      "key": "intentMatch",
+      "aliasKey": "requirement_match",
+      "labelZh": "用户需求匹配",
+      "weight": 10,
+      "criteria": "Faithfulness to natural non-jargon user prompt, confirmed human preferences, and genre conventions."
+    },
+    {
+      "key": "technicalQuality",
+      "aliasKey": "technical_quality",
+      "labelZh": "技术质量",
+      "weight": 5,
+      "criteria": "Clean A/V decode & sync, no black frames/unintended gaps, safe aspect/crop framing, deterministic OpenFilm scene rendering."
+    }
+  ],
+  "evaluatorTypes": {
+    "human_blind_review": {
+      "track": "Work Acceptance",
+      "description": "Independent human reviewer evaluating anonymized Arm A/B/C final renders. Sets isBlindHumanVerified=true when genuinely completed.",
+      "canVerifyWorkAcceptance": true
+    },
+    "agent_self_review": {
+      "track": "Diagnostic Only",
+      "description": "Agent self-evaluation during internal review. Returns isBlindHumanVerified=false with explicit warning; never counts as blind human review.",
+      "canVerifyWorkAcceptance": false
+    },
+    "deterministic_smoke": {
+      "track": "Engineering Acceptance Only",
+      "description": "Automated operational/gate assertions in run-smoke.mjs. Never substitutes for 8-dim aesthetic quality scores.",
+      "canVerifyWorkAcceptance": false
+    }
+  },
+  "coverageTiers": [
+    {
+      "tier": 1,
+      "id": "tier_1_closed_loop",
+      "name": "Core Pipeline & Closed-Loop Correctness",
+      "assertions": [
+        "library.index -> inspect.report -> evidence.motion -> evidence.ack -> selects.submit -> decisions.submit",
+        "knowledge.recommend / knowledge.get -> knowledge.concepts",
+        "storyboard.create -> storyboard.preview -> storyboard.update",
+        "story.create -> roughcut.preview -> roughcut.apply -> craft.analyze -> audio.design",
+        "review.prepare -> review.contact_sheet/inspect_frame/inspect_audio -> evidence.ack -> review.aesthetic rework -> final pass -> vlog_render_video -> qa.inspect"
+      ]
+    },
+    {
+      "tier": 2,
+      "id": "tier_2_contract_schema",
+      "name": "Contract & Schema Boundaries",
+      "assertions": [
+        "BLIND_RUBRIC_WEIGHTS exact camelCase parity & sum === 100",
+        "All 9 aestheticDimensionValues covered in review.aesthetic",
+        "inspectSceneContract (<meta viewport> + window.film.frame) & non-destructive scene.update_overrides (source HTML SHA-256 unchanged)",
+        "12 top-level MCP tools & listTools schema <= 2200 tokens",
+        "assertMusic rejection of synthetic BGM tokens"
+      ]
+    },
+    {
+      "tier": 3,
+      "id": "tier_3_traps_security_gates",
+      "name": "Material Traps & Security/Honesty Gates",
+      "assertions": [
+        "NG/blurry take exclusion, repeated_info (>400ms overlap), direction_conflict, dialogue_cut_risk / negation protection",
+        "silence_gap (>1500ms), volume_jump (>=6dB), music/ambience ducking & J/L-cut bridges",
+        "knowledge.concepts rejects review/preview evidence (requires source-shot CONFIRMED evidence)",
+        "review.aesthetic blocks technicalDecodeOnly=true, visualEvidenceInspected=false, empty evidenceIds, or missing audioEvidenceInspected",
+        "preferences.manage enforces cross-project isolation"
+      ]
+    },
+    {
+      "tier": 4,
+      "id": "tier_4_honesty_dual_track",
+      "name": "Honesty & Dual-Track Acceptance Invariants",
+      "assertions": [
+        "Engineering Acceptance (ACTUAL/SIMULATED) strictly separated from Work Acceptance (UNVERIFIED)",
+        "Zero prefilled numeric blind scores in rubric templates",
+        "review.rubric agent_self_review preserves isBlindHumanVerified=false"
+      ]
+    }
+  ],
+  "evaluationTemplates": {
+    "arm_a_generic_cli": {
+      "evaluatorType": "human_blind_review",
+      "status": "UNVERIFIED",
+      "isBlindHumanVerified": false,
+      "scores": null,
+      "weightedScoreOutOf100": null,
+      "notes": "Pending independent human blind review of real Arm A outputs."
+    },
+    "arm_b_openfilm_only": {
+      "evaluatorType": "human_blind_review",
+      "status": "UNVERIFIED",
+      "isBlindHumanVerified": false,
+      "scores": null,
+      "weightedScoreOutOf100": null,
+      "notes": "Pending independent human blind review of real Arm B outputs."
+    },
+    "arm_c_vlogcut_beta2": {
+      "evaluatorType": "human_blind_review",
+      "status": "UNVERIFIED",
+      "isBlindHumanVerified": false,
+      "scores": null,
+      "weightedScoreOutOf100": null,
+      "notes": "Pending independent human blind review of real Arm C outputs."
+    }
+  }
+}

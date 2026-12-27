@@ -1,0 +1,140 @@
+{
+  "fixtureId": "daily_campus_vlog",
+  "genreLabel": "日常校园 Vlog",
+  "userPrompt": "今天天气很好，我用手机随手拍了早上出门、去图书馆和傍晚在操场散步的几段视频，帮我剪成一个一分钟左右、看着真实舒服的日常小视频，不用加乱七八糟的特效，也别配吵的音乐。",
+  "projectConfig": {
+    "width": 1280,
+    "height": 720,
+    "fps": 30,
+    "aspectRatio": "16:9",
+    "targetDurationSec": 20,
+    "hasAuthorizedMusic": false,
+    "platform": "bilibili"
+  },
+  "expectedKnowledgeRefs": [
+    "creators/daily-life-campus-craft",
+    "sound/ambience-and-broll-restraint",
+    "sound/j-cut-and-l-cut"
+  ],
+  "syntheticMediaPlan": {
+    "assets": [
+      {
+        "filename": "campus_morning_gate.mp4",
+        "kind": "video",
+        "durationSec": 6,
+        "width": 320,
+        "height": 180,
+        "fps": 15,
+        "visualPattern": "campus_morning_gate",
+        "audioPattern": "campus_ambience",
+        "notes": "Morning campus gate wide push with light natural ambience"
+      },
+      {
+        "filename": "campus_library_desk.mp4",
+        "kind": "video",
+        "durationSec": 8,
+        "width": 320,
+        "height": 180,
+        "fps": 15,
+        "visualPattern": "lens_occlusion_then_desk",
+        "audioPattern": "quiet_then_room",
+        "notes": "0-3.5s lens occlusion NG red/dark blur; 4.0-7.8s steady desk close-up"
+      },
+      {
+        "filename": "campus_friends_chat.mp4",
+        "kind": "video",
+        "durationSec": 6,
+        "width": 320,
+        "height": 180,
+        "fps": 15,
+        "visualPattern": "friends_courtyard",
+        "audioPattern": "voice_duo",
+        "notes": "Courtyard friend dialogue with clear voice cadence"
+      },
+      {
+        "filename": "campus_sunset_track.mp4",
+        "kind": "video",
+        "durationSec": 6,
+        "width": 320,
+        "height": 180,
+        "fps": 15,
+        "visualPattern": "sunset_walkway",
+        "audioPattern": "breeze_footsteps",
+        "notes": "Evening track walk closing shot with gentle wind/footstep ambience"
+      }
+    ],
+    "scenes": []
+  },
+  "transcripts": [
+    {
+      "assetFile": "campus_friends_chat.mp4",
+      "segments": [
+        {
+          "startMs": 400,
+          "endMs": 2600,
+          "text": "今天下午三点去操场吗？"
+        },
+        {
+          "startMs": 3000,
+          "endMs": 5400,
+          "text": "去啊，顺便买杯冰美式。"
+        }
+      ]
+    }
+  ],
+  "materialTraps": [
+    {
+      "trapId": "campus_ng_blurry_take",
+      "kind": "ng_blurry_take",
+      "assetFile": "campus_library_desk.mp4",
+      "rangeMs": [0, 3500],
+      "expectedDetector": "selects.submit",
+      "expectedCodeOrRule": "takeRole: reject / excluded range must not enter timeline",
+      "resolutionAction": "Exclude [0, 3500ms] in selects.submit and use only [4000, 7800ms] steady close-up."
+    },
+    {
+      "trapId": "campus_no_bgm_restraint",
+      "kind": "unauthorized_bgm_guard",
+      "assetFile": "campus_morning_gate.mp4",
+      "rangeMs": [0, 6000],
+      "expectedDetector": "knowledge.concepts / assertMusic",
+      "expectedCodeOrRule": "constraintIssues when audioDirection=authorized_music with hasAuthorizedMusic=false",
+      "resolutionAction": "Use audioDirection='ambience_bridge' / 'original_only' and preserve natural ambience."
+    },
+    {
+      "trapId": "campus_cliche_subtraction",
+      "kind": "review_cliche_subtraction",
+      "assetFile": "campus_friends_chat.mp4",
+      "rangeMs": [0, 6000],
+      "expectedDetector": "review.aesthetic",
+      "expectedCodeOrRule": "subtractionCheck.packagingRemovedWouldLoseInfo=false triggers requiresRework=true",
+      "resolutionAction": "Remove unnecessary decorative sticker/card packaging and re-verify in Round 2."
+    }
+  ],
+  "openFilmRequirement": {
+    "required": false,
+    "graphicsPolicy": "none"
+  },
+  "expectedDirectorAssertions": {
+    "conceptCompare": {
+      "minConcepts": 2,
+      "expectedGraphicsPolicy": "none",
+      "expectedAudioDirection": "ambience_bridge",
+      "forbidClicheRules": ["sticker_spam", "gradient_bg"]
+    },
+    "storyboard": {
+      "expectedComplexity": "simple",
+      "expectedSimplified": true,
+      "expectedRequiresUserGate": false,
+      "minScenes": 3
+    },
+    "craftIssuesExpected": ["jl_cut_opportunity"],
+    "audioIssuesExpected": [],
+    "reviewReworkLoop": {
+      "initialIssueDimensions": ["template_cliche"],
+      "subtractionRemovableElements": ["多余装饰贴纸"],
+      "reworkAction": "remove_decorative_overlay_and_refine_ambience_level",
+      "finalReviewMustPass": true
+    }
+  }
+}

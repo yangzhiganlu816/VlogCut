@@ -102,6 +102,7 @@ export const PrecisionSlider: React.FC<PrecisionSliderProps> = ({
   const trackRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const mountedRef = useRef(true);
+  const editHandledRef = useRef(false);
 
   const [isDragging, setIsDragging] = useState(false);
   const [isFineMode, setIsFineMode] = useState(false);
@@ -155,11 +156,17 @@ export const PrecisionSlider: React.FC<PrecisionSliderProps> = ({
       dragRef.current.fine = nextFine;
       setIsFineMode(nextFine);
     };
+    const handleBlur = () => {
+      dragRef.current.fine = false;
+      setIsFineMode(false);
+    };
     window.addEventListener("keydown", handleModifierKey);
     window.addEventListener("keyup", handleModifierKey);
+    window.addEventListener("blur", handleBlur);
     return () => {
       window.removeEventListener("keydown", handleModifierKey);
       window.removeEventListener("keyup", handleModifierKey);
+      window.removeEventListener("blur", handleBlur);
     };
   }, [isDragging]);
 
@@ -305,6 +312,7 @@ export const PrecisionSlider: React.FC<PrecisionSliderProps> = ({
 
     if (next !== null) {
       e.preventDefault();
+      e.stopPropagation();
       if (next !== value) {
         onChange(next);
         onCommit?.(next);
@@ -314,14 +322,19 @@ export const PrecisionSlider: React.FC<PrecisionSliderProps> = ({
 
   const startInlineEdit = () => {
     if (disabled) return;
+    editHandledRef.current = false;
     const initial = quantizeValue(value, safeMin, safeMax, resolvedFineStep, decimals);
     setDraftText(String(initial));
     setIsEditing(true);
   };
 
   const commitInlineEdit = () => {
+    if (editHandledRef.current) return;
+    editHandledRef.current = true;
     setIsEditing(false);
-    const parsed = Number(draftText.trim());
+    const trimmed = draftText.trim();
+    if (!trimmed) return;
+    const parsed = Number(trimmed);
     if (!Number.isFinite(parsed)) return;
     const next = quantizeValue(parsed, safeMin, safeMax, resolvedFineStep, decimals);
     onChange(next);
@@ -329,6 +342,7 @@ export const PrecisionSlider: React.FC<PrecisionSliderProps> = ({
   };
 
   const cancelInlineEdit = () => {
+    editHandledRef.current = true;
     setIsEditing(false);
   };
 
@@ -370,12 +384,12 @@ export const PrecisionSlider: React.FC<PrecisionSliderProps> = ({
       }`}
     >
       {/* 2px restrained visual track */}
-      <div className="relative h-[2px] w-full rounded-full bg-white/[0.14]">
+      <div className="relative h-[2px] w-full rounded-full bg-[var(--border-control)]">
         {/* Default baseline tick */}
         <span
           aria-hidden="true"
           style={{ left: `${defaultPct}%` }}
-          className="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-[1px] h-2 bg-white/30"
+          className="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-[1px] h-2 bg-[var(--text-muted)]/70"
         />
 
         {/* Unipolar / Bipolar fill (0ms lag, no transition on position/width) */}
@@ -427,9 +441,11 @@ export const PrecisionSlider: React.FC<PrecisionSliderProps> = ({
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
+              e.stopPropagation();
               commitInlineEdit();
             } else if (e.key === "Escape") {
               e.preventDefault();
+              e.stopPropagation();
               cancelInlineEdit();
             }
           }}
@@ -440,7 +456,7 @@ export const PrecisionSlider: React.FC<PrecisionSliderProps> = ({
           type="button"
           onClick={startInlineEdit}
           title="点击输入精确数值"
-          className="h-5 max-w-full px-1 rounded text-[11px] leading-5 text-right text-[var(--text-primary)] hover:bg-white/[0.06] tabular-nums cursor-text truncate transition-colors duration-100"
+          className="h-5 max-w-full px-1 rounded text-[11px] leading-5 text-right text-[var(--text-primary)] hover:bg-[var(--bg-hover)] tabular-nums cursor-text truncate transition-colors duration-100"
         >
           {displayText}
         </button>

@@ -76,7 +76,7 @@ function sample(url: string, video: boolean): Promise<string> {
 function sourceUrl(media: MediaFileInfo, projectId: string) {
   const proxy = media.proxyStatus === 'ready' && media.proxyPath;
   const src = proxy || media.relativePath;
-  return `/api/projects/${encodeURIComponent(projectId)}/files/${src.split('/').map(encodeURIComponent).join('/')}?v=${(proxy ? media.proxyModifiedAtMs : media.modifiedAtMs) ?? 0}`;
+  return `/api/projects/${encodeURIComponent(projectId)}/files/${src.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/')}?v=${(proxy ? media.proxyModifiedAtMs : media.modifiedAtMs) ?? 0}`;
 }
 export function ClipCover({ media, projectId }: { media: MediaFileInfo; projectId: string }) {
   const url = sourceUrl(media, projectId);
@@ -112,7 +112,10 @@ export function MediaCover({ media, projectId }: { media: MediaFileInfo; project
             enqueued = false;
             return;
           }
-          if (!cache.has(url)) await sample(url, media.kind === 'video');
+          if (!cache.has(url)) {
+            const ok = await sample(url, media.kind === 'video');
+            if (!ok) enqueued = false;
+          }
         })
         .catch(() => {
           enqueued = false;

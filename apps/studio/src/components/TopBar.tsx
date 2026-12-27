@@ -1,6 +1,7 @@
 const RoughCut=React.lazy(()=>import('./Intelligence').then(m=>({default:m.RoughCut})));
 import { ProjectCare } from './ProjectCare';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Bot,
   Code2,
@@ -46,42 +47,105 @@ export const TopBar: React.FC = () => {
   },[]);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
-  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
-    typeof window !== 'undefined' && localStorage.getItem('vlogcut_theme') === 'light' ? 'light' : 'dark'
-  );
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return typeof window !== 'undefined' && localStorage.getItem('vlogcut_theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+
+  const themeVtRef = useRef<{ skipTransition?: () => void } | null>(null);
+  const themeAnimRef = useRef<Animation | null>(null);
+  const themeFadeTimerRef = useRef<number | null>(null);
+  const themeSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      themeSeqRef.current += 1;
+      try { themeAnimRef.current?.cancel(); } catch { /* ignore */ }
+      try { themeVtRef.current?.skipTransition?.(); } catch { /* ignore */ }
+      if (themeFadeTimerRef.current !== null) {
+        window.clearTimeout(themeFadeTimerRef.current);
+        document.documentElement.classList.remove('vc-theme-fading');
+      }
+    };
+  }, []);
 
   const handleToggleTheme = (e: React.MouseEvent<HTMLButtonElement>) => {
     const next: 'dark' | 'light' = theme === 'dark' ? 'light' : 'dark';
-    const x = e.clientX || window.innerWidth / 2;
-    const y = e.clientY || 24;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.detail > 0 && e.clientX ? e.clientX : rect.left + rect.width / 2;
+    const y = e.detail > 0 && e.clientY ? e.clientY : rect.top + rect.height / 2;
     const endRadius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+
     const applyDom = () => {
       document.documentElement.dataset.theme = next;
-      localStorage.setItem('vlogcut_theme', next);
+      try { localStorage.setItem('vlogcut_theme', next); } catch { /* ignore */ }
       setTheme(next);
     };
 
+    const seq = ++themeSeqRef.current;
+    try { themeAnimRef.current?.cancel(); } catch { /* ignore */ }
+    themeAnimRef.current = null;
+    try { themeVtRef.current?.skipTransition?.(); } catch { /* ignore */ }
+    themeVtRef.current = null;
+
     const docWithVt = document as Document & {
-      startViewTransition?: (cb: () => void) => { ready: Promise<void> };
+      startViewTransition?: (cb: () => void) => {
+        ready: Promise<void>;
+        finished: Promise<void>;
+        skipTransition?: () => void;
+      };
     };
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (docWithVt.startViewTransition && !reduced && e.detail > 0) {
-      const transition = docWithVt.startViewTransition(applyDom);
-      void transition.ready.then(() => {
-        document.documentElement.animate(
-          {
-            clipPath: [
-              `circle(0px at ${x}px ${y}px)`,
-              `circle(${endRadius}px at ${x}px ${y}px)`,
-            ],
-          },
-          {
-            duration: 250,
-            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-            pseudoElement: '::view-transition-new(root)',
+    if (docWithVt.startViewTransition && !reduced) {
+      let transition: ReturnType<NonNullable<typeof docWithVt.startViewTransition>>;
+      try {
+        transition = docWithVt.startViewTransition(() => {
+          flushSync(applyDom);
+        });
+      } catch {
+        applyDom();
+        return;
+      }
+      themeVtRef.current = transition;
+      void transition.ready
+        .then(() => {
+          if (themeSeqRef.current !== seq) return;
+          const anim = document.documentElement.animate(
+            {
+              clipPath: [
+                `circle(0px at ${x}px ${y}px)`,
+                `circle(${endRadius}px at ${x}px ${y}px)`,
+              ],
+            },
+            {
+              duration: 750,
+              easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+              fill: 'forwards',
+              pseudoElement: '::view-transition-new(root)',
+            }
+          );
+          themeAnimRef.current = anim;
+        })
+        .catch(() => undefined);
+      void transition.finished
+        .catch(() => undefined)
+        .finally(() => {
+          if (themeSeqRef.current === seq) {
+            themeAnimRef.current = null;
+            if (themeVtRef.current === transition) themeVtRef.current = null;
           }
-        );
-      });
+        });
+    } else if (!reduced) {
+      if (themeFadeTimerRef.current !== null) window.clearTimeout(themeFadeTimerRef.current);
+      document.documentElement.classList.add('vc-theme-fading');
+      applyDom();
+      themeFadeTimerRef.current = window.setTimeout(() => {
+        document.documentElement.classList.remove('vc-theme-fading');
+        themeFadeTimerRef.current = null;
+      }, 600);
     } else {
       applyDom();
     }
@@ -97,13 +161,15 @@ export const TopBar: React.FC = () => {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
-    await createProject(newName.trim());
-    setNewName('');
-    setCreating(false);
+    const ok = await createProject(newName.trim());
+    if (ok) {
+      setNewName('');
+      setCreating(false);
+    }
   };
 
   return (
-    <header className="h-12 bg-[var(--bg-panel)] border-b border-white/[0.08] px-3.5 flex items-center justify-between select-none shrink-0 z-20">
+    <header className="h-12 bg-[var(--bg-panel)] border-b border-white/[0.08] px-3.5 flex items-center justify-between gap-2 select-none shrink-0 z-20">
       {/* Left: Brand, Project Switcher, History */}
       <div className="flex items-center gap-2.5 min-w-0">
         <div className="flex items-center gap-2 pr-3 border-r border-white/[0.08]">
@@ -136,14 +202,14 @@ export const TopBar: React.FC = () => {
             <line x1="358" y1="168" x2="296" y2="294" stroke="url(#vc-top-b)" strokeWidth="58" strokeLinecap="round" />
           </svg>
           <span className="text-[12px] font-semibold tracking-tight text-[var(--text-primary)]">
-            VlogCut <small className="studio-version" title="3.1.0-beta.1">Beta 1</small>
+            VlogCut <small className="studio-version" title="3.1.0-beta.2">Beta 2</small>
           </span>
         </div>
 
         <select
           aria-label="切换工程" value={project?.id ?? ''}
           onChange={(e) => void selectProject(e.target.value)}
-          className="bg-[var(--bg-elevated)] border border-white/[0.09] text-[12px] text-[var(--text-primary)] rounded-lg px-2.5 py-1 max-w-[210px] focus:outline-none focus:border-[var(--accent)] transition-colors duration-150"
+          className="bg-[var(--bg-elevated)] border border-white/[0.09] text-[12px] text-[var(--text-primary)] rounded-lg px-2.5 py-1 max-w-[115px] md:max-w-[155px] xl:max-w-[210px] min-w-0 focus:outline-none focus:border-[var(--accent)] transition-colors duration-150"
         >
           {projects.map((p) => (
             <option key={p.id} value={p.id}>
@@ -161,6 +227,12 @@ export const TopBar: React.FC = () => {
               autoFocus
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  setCreating(false);
+                }
+              }}
               placeholder="项目名称..."
               className="bg-[var(--bg-canvas)] border border-[var(--accent)] rounded-lg px-2.5 py-1 text-[12px] text-[var(--text-primary)] w-36 focus:outline-none"
             />
@@ -182,6 +254,7 @@ export const TopBar: React.FC = () => {
           <button
             onClick={() => setCreating(true)}
             title="新建项目"
+            aria-label="新建项目"
             className="p-1.5 rounded-lg hover:bg-white/[0.07] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -214,8 +287,8 @@ export const TopBar: React.FC = () => {
                 const ok = await store.flushEdits();
                 if (!ok) return;
                 const latest = useEditorStore.getState().project ?? project;
-                await saveProjectLocal(latest, '手动保存工程');
-                useEditorStore.getState().showToast('工程已保存');
+                const saved = await saveProjectLocal(latest, '手动保存工程');
+                if (saved) useEditorStore.getState().showToast('工程已保存');
               })();
             }}
             title="保存工程 (Ctrl+S)"
@@ -223,15 +296,15 @@ export const TopBar: React.FC = () => {
             className="flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-white/[0.07] disabled:opacity-30 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150 cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" />
-            <span>保存</span>
+            <span className="hidden lg:inline">保存</span>
           </button>
           <ProjectCare />
         </div>
       </div>
 
       {/* Center: Canvas Ratio */}
-      <div className="flex items-center gap-2">
-        <span className="text-[11px] text-[var(--text-muted)]">画幅</span>
+      <div className="flex items-center gap-2 shrink-0">
+        <span className="hidden lg:inline text-[11px] text-[var(--text-muted)]">画幅</span>
         <select
           value={project ? `${project.width}x${project.height}` : '1920x1080'}
           aria-label="画幅" onChange={handleRatioChange}
@@ -251,7 +324,7 @@ export const TopBar: React.FC = () => {
       </div>
 
       {/* Right: GPU Indicator, Source, AI Connect, Primary Export CTA */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 shrink-0">
         {gpuInfo && (
           <div
             title={`默认编码器: ${gpuInfo.recommendedEncoder} | 显存: ${gpuInfo.vramMb ?? '-'} MB`}
@@ -282,6 +355,7 @@ export const TopBar: React.FC = () => {
         <button
           onClick={() => setModal('shortcuts', true)}
           title="剪映交互与快捷键指南 (?)"
+          aria-label="快捷键指南"
           className="p-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-white/[0.08] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150 cursor-pointer"
         >
           <Keyboard className="w-3.5 h-3.5" />
@@ -289,15 +363,18 @@ export const TopBar: React.FC = () => {
 
         <button
           onClick={() => setModal('filmHtml', true)}
+          title="查看或编辑 film.html 工程源码"
+          aria-label="编辑 film.html 工程源码"
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-white/[0.08] text-[12px] text-[var(--text-primary)] hover:text-[var(--text-primary)] transition-colors duration-150 cursor-pointer"
         >
           <Code2 className="w-3.5 h-3.5 text-[var(--text-secondary)]" />
-          <span>film.html</span>
+          <span className="hidden lg:inline">film.html</span>
         </button>
 
         <React.Suspense fallback={null}><RoughCut/></React.Suspense>
         <button
           onClick={() => setModal('ai', true)}
+          aria-label="AI 接入"
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-white/[0.08] text-[12px] text-[var(--text-primary)] transition-colors duration-150 cursor-pointer"
         >
           <span
@@ -311,6 +388,7 @@ export const TopBar: React.FC = () => {
 
         <button
           onClick={() => setModal('export', true)}
+          aria-label="导出成片"
           className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent)] text-white text-[12px] font-medium transition-colors duration-150 cursor-pointer"
         >
           <Download className="w-3.5 h-3.5" />

@@ -1,10 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  PREVIEW_ALGO_VERSION,
+  collectSceneResourceHashes,
   reviewProxy,
   renderProjectToMp4,
   generateContactSheet,
   probeMediaMetadata,
+  sourceHash,
   type ProxySource,
 } from '@vlogcut/media';
 import { runTechniqueAudit, type EditPlan } from '@vlogcut/core/intelligence';
@@ -13,8 +16,61 @@ import { readShots, manifest, currentSource } from './library.js';
 import { shortId, type Vault } from './vault.js';
 import { provider, type CloudInput } from './provider.js';
 
+export async function computeWatchContentHash(projectDir: string, doc: ProjectDocument): Promise<string> {
+  const root = path.resolve(projectDir);
+  const fileHashes: Record<string, string> = {};
+  const sceneResHashes: Record<string, Record<string, string>> = {};
+  const hashProjectFile = async (rel: string): Promise<string> => {
+    const abs = path.resolve(root, rel);
+    const diff = path.relative(root, abs);
+    if (!diff || diff === '..' || diff.startsWith(`..${path.sep}`) || path.isAbsolute(diff)) return 'OUTSIDE';
+    const st = fs.statSync(abs, { throwIfNoEntry: false });
+    if (!st?.isFile()) return 'MISSING';
+    return sourceHash(abs);
+  };
+  for (const t of doc.tracks) {
+    if (t.hidden) continue;
+    for (const c of t.clips) {
+      if (c.disabled) continue;
+      if (c.src && !Object.hasOwn(fileHashes, c.src)) {
+        const h = await hashProjectFile(c.src);
+        fileHashes[c.src] = h;
+        if (c.type === 'scene' && c.src.toLowerCase().endsWith('.html')) {
+          if (h === 'MISSING' || h === 'OUTSIDE') {
+            sceneResHashes[c.src] = { _self: h };
+          } else {
+            try {
+              const abs = path.resolve(root, c.src);
+              sceneResHashes[c.src] = collectSceneResourceHashes(abs, fs.readFileSync(abs, 'utf8'), root);
+            } catch {
+              sceneResHashes[c.src] = { _self: 'UNREADABLE' };
+            }
+          }
+        }
+      }
+      if (c.filter?.lutPath && !Object.hasOwn(fileHashes, c.filter.lutPath)) {
+        fileHashes[c.filter.lutPath] = await hashProjectFile(c.filter.lutPath);
+      }
+    }
+  }
+  const sortedFileHashes = Object.fromEntries(Object.entries(fileHashes).sort(([a], [b]) => a.localeCompare(b)));
+  const sortedSceneRes = Object.fromEntries(Object.entries(sceneResHashes).sort(([a], [b]) => a.localeCompare(b)));
+  return shortId(
+    'wch',
+    PREVIEW_ALGO_VERSION,
+    doc.width,
+    doc.height,
+    doc.fps,
+    doc.customCss,
+    doc.tracks,
+    sortedFileHashes,
+    sortedSceneRes,
+  );
+}
+
 export async function watch(v: Vault, doc: ProjectDocument, key: string) {
-  const file = 'exports/' + shortId('watch', key) + '.mp4';
+  const contentHash = await computeWatchContentHash(v.project, doc);
+  const file = 'exports/' + shortId('watch', key, contentHash) + '.mp4';
   const abs = path.join(v.project, file);
   const height = 480,
     width = Math.max(2, 2 * Math.round((240 * doc.width) / doc.height));
@@ -44,7 +100,7 @@ export async function watch(v: Vault, doc: ProjectDocument, key: string) {
       usedProxies: 0,
     };
   }
-  return { file, timings, issues: runTechniqueAudit(doc, readShots(v), { intentAware: true }) };
+  return { file, contentHash, timings, issues: runTechniqueAudit(doc, readShots(v), { intentAware: true }) };
 }
 export type Review = { draft: EditPlan; file: string; issues: ReturnType<typeof runTechniqueAudit> };
 export async function evidenceForDirector(

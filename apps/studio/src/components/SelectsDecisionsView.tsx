@@ -79,7 +79,10 @@ export function SelectsDecisionsView({
     setError('');
   }, [project]);
 
-  const loadAll = useCallback(async () => {
+  const selectedEventIdRef = useRef(selectedEventId);
+  selectedEventIdRef.current = selectedEventId;
+
+  const loadAll = useCallback(async (preferredEventId?: string) => {
     if (!project || subTab === 'list') return;
     const reqId = ++genRef.current;
     const targetProject = project;
@@ -95,8 +98,9 @@ export function SelectsDecisionsView({
       setDecData(dec);
       setEventsData(evs);
       setPrefsData(prefs);
-      const nextEventId = selectedEventId && evs?.events?.some((e: any) => e.eventId === selectedEventId)
-        ? selectedEventId
+      const curSelected = preferredEventId ?? selectedEventIdRef.current;
+      const nextEventId = curSelected && evs?.events?.some((e: any) => e.eventId === curSelected)
+        ? curSelected
         : evs?.events?.[0]?.eventId ?? '';
       if (nextEventId) {
         setSelectedEventId(nextEventId);
@@ -113,7 +117,7 @@ export function SelectsDecisionsView({
         setError((e as Error).message);
       }
     }
-  }, [project, subTab, selectedEventId]);
+  }, [project, subTab]);
 
   useEffect(() => {
     void loadAll();
@@ -132,24 +136,29 @@ export function SelectsDecisionsView({
     };
   }, [subTab, loadAll]);
 
-  const runHumanDecision = async (args: Record<string, unknown>) => {
-    if (!decData?.decisionRevision || busy) return;
+  const runHumanDecision = async (args: Record<string, unknown>): Promise<boolean> => {
+    if (!decData?.decisionRevision || busy) return false;
+    const targetProject = project;
+    const reqId = ++genRef.current;
     setBusy(true);
     setError('');
     try {
-      await intelligence(project, 'decisions.human_update', {
+      await intelligence(targetProject, 'decisions.human_update', {
         expectedDecisionRevision: decData.decisionRevision,
         expectedSelectsRevision: decData.selectsRevision ?? selectsData?.selectsRevision,
         ...args,
       });
+      if (projectRef.current !== targetProject) return false;
       await loadAll();
       reloadSelects();
       if (compareIds.length >= 2) {
-        const cmp = await intelligence(project, 'shots.compare', { selectIds: compareIds });
-        setCompareResult(cmp);
+        const cmp = await intelligence(targetProject, 'shots.compare', { selectIds: compareIds });
+        if (projectRef.current === targetProject) setCompareResult(cmp);
       }
+      return true;
     } catch (e) {
-      setError((e as Error).message);
+      if (reqId === genRef.current && projectRef.current === targetProject) setError((e as Error).message);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -160,18 +169,21 @@ export function SelectsDecisionsView({
       setError('请至少选择 2 个候选进行对比');
       return;
     }
+    const targetProject = project;
+    const reqId = ++genRef.current;
     setBusy(true);
     setError('');
     try {
-      const res = await intelligence(project, 'shots.compare', {
+      const res = await intelligence(targetProject, 'shots.compare', {
         selectIds: ids,
         ...(comparisonGroupId ? { comparisonGroupId } : {}),
       });
+      if (reqId !== genRef.current || projectRef.current !== targetProject) return;
       setCompareIds(ids);
       setCompareResult(res);
       setSubTab('compare');
     } catch (e) {
-      setError((e as Error).message);
+      if (reqId === genRef.current && projectRef.current === targetProject) setError((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -187,6 +199,7 @@ export function SelectsDecisionsView({
       return (
         <img
           key={sel.selectId}
+          alt={sel.sourcePath.split('/').pop() || '精选预览'}
           src={fileUrl(project, sel.sourcePath)}
           style={{ width: '100%', maxHeight: 160, objectFit: 'contain' }}
         />
@@ -244,10 +257,18 @@ export function SelectsDecisionsView({
                         className="vc-plain"
                         style={{ flex: 1 }}
                         onClick={async () => {
+                          const targetProject = project;
+                          const reqId = ++genRef.current;
                           setSelectedEventId(ev.eventId);
-                          const detail = await intelligence(project, 'events.get', { eventId: ev.eventId });
-                          setEventDetail(detail);
-                          setRenameDraft(detail?.event?.name ?? '');
+                          setError('');
+                          try {
+                            const detail = await intelligence(targetProject, 'events.get', { eventId: ev.eventId });
+                            if (reqId !== genRef.current || projectRef.current !== targetProject) return;
+                            setEventDetail(detail);
+                            setRenameDraft(detail?.event?.name ?? '');
+                          } catch (e) {
+                            if (reqId === genRef.current && projectRef.current === targetProject) setError((e as Error).message);
+                          }
                         }}
                       >
                         <b>
@@ -390,7 +411,7 @@ export function SelectsDecisionsView({
 
           {selectsData?.items?.length >= 2 && (
             <div className="vc-block">
-              <small>勾选候选进行并排比较（已选 {compareIds.length}）：</small>
+              <small>勾选候选进行并排比较（已选 {compareIds.length}{selectsData.items.length > 12 ? `，当前显示前 12 / 共 ${selectsData.items.length} 条` : ''}）：</small>
               <div className="vc-row">
                 {selectsData.items.slice(0, 12).map((s: any) => {
                   const checked = compareIds.includes(s.selectId);
@@ -575,14 +596,16 @@ export function SelectsDecisionsView({
               className="primary"
               disabled={busy || !prefKey.trim() || !prefStmt.trim()}
               onClick={async () => {
-                await runHumanDecision({
+                const ok = await runHumanDecision({
                   action: 'update_preference',
                   preferenceScope: 'project',
                   preferenceKey: prefKey.trim(),
                   preferenceStatement: prefStmt.trim(),
                 });
-                setPrefKey('');
-                setPrefStmt('');
+                if (ok) {
+                  setPrefKey('');
+                  setPrefStmt('');
+                }
               }}
             >
               确认保存偏好

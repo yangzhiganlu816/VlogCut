@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "description": "VlogCut maintainer-only upstream open-source skill & prompt watchlist (read-only diff inspection; NEVER auto-copied into runtime knowledge).",
+  "upstreams": [
+    {
+      "id": "garden-skills",
+      "repo": "ConardLi/garden-skills",
+      "license": "MIT",
+      "watchPaths": [
+        "skills/motion-showreel/SKILL.md",
+        "skills/sound-studio/SKILL.md",
+        "skills/web-video-presentation/SKILL.md",
+        "skills/figure-studio/SKILL.md"
+      ],
+      "vlogcutTarget": "assets/editorial-knowledge/modules/openfilm-motion-dictionary.md"
+    },
+    {
+      "id": "director-skills",
+      "repo": "0xhughs/director-skills",
+      "license": "MIT",
+      "watchPaths": [
+        "SKILL.md",
+        "skills/character-location-prop-bible/SKILL.md",
+        "skills/cinematic-image-prompting/SKILL.md",
+        "skills/model-adaptation/SKILL.md"
+      ],
+      "vlogcutTarget": "assets/editorial-knowledge/modules/visual-continuity-bible.md"
+    },
+    {
+      "id": "hyperframes",
+      "repo": "heygen-com/hyperframes",
+      "license": "Apache-2.0",
+      "watchPaths": [
+        "skills/hyperframes/SKILL.md",
+        "skills/hyperframes/references/look.md",
+        "skills/style-sampling/SKILL.md"
+      ],
+      "vlogcutTarget": "assets/editorial-knowledge/modules/reference-style-learner.md"
+    },
+    {
+      "id": "mg-styles-15",
+      "repo": "Vincentwei1021/mg-styles-15",
+      "license": "MIT",
+      "watchPaths": [
+        "template.md",
+        "rubric.md",
+        "prompts"
+      ],
+      "vlogcutTarget": "assets/editorial-knowledge/modules/openfilm-motion-dictionary.md"
+    }
+  ]
+}

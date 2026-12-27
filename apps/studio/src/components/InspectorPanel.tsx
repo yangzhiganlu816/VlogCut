@@ -44,7 +44,12 @@ export const InspectorPanel: React.FC = () => {
   const [tab, setTab] = useState<InspectorTab>('basic');
   const [jumpCutLoading, setJumpCutLoading] = useState(false);
   const [bulkVolPreview, setBulkVolPreview] = useState<number | null>(null);
+  const projectNameOnFocusRef = React.useRef<string | null>(null);
   const mediaFiles = useEditorStore((s) => s.mediaFiles);
+
+  React.useEffect(() => {
+    setBulkVolPreview(null);
+  }, [selectedClipIds.join(',')]);
 
   const selected = useMemo(() => {
     if (!project || !selectedClipId) return null;
@@ -56,12 +61,12 @@ export const InspectorPanel: React.FC = () => {
   }, [project, selectedClipId]);
 
   const patchClip = (patch: Partial<Clip>, immediate = false) => {
-    if (!selected) return;
+    if (!selected || selected.track.locked) return;
     previewAndCommitClip(selected.clip.id, patch, immediate ? 0 : 240);
   };
 
   const handleJumpCut = async () => {
-    if (!selected) return;
+    if (!selected || selected.track.locked) return;
     setJumpCutLoading(true);
     try {
       await runOp({
@@ -82,11 +87,20 @@ export const InspectorPanel: React.FC = () => {
   if (selectedClipIds.length > 1) {
     const idSet = new Set(selectedClipIds);
     const batchClips: Clip[] = [];
+    const unlockedIds: string[] = [];
+    const unlockedVisualIds: string[] = [];
     for (const t of project.tracks) {
       for (const c of t.clips) {
-        if (idSet.has(c.id)) batchClips.push(c);
+        if (idSet.has(c.id)) {
+          batchClips.push(c);
+          if (!t.locked) {
+            unlockedIds.push(c.id);
+            if (c.type === 'video' || c.type === 'image' || c.type === 'adjustment') unlockedVisualIds.push(c.id);
+          }
+        }
       }
     }
+    const noUnlocked = unlockedIds.length === 0;
     const allMuted = batchClips.length > 0 && batchClips.every((c) => c.muted);
     const allDisabled = batchClips.length > 0 && batchClips.every((c) => c.disabled);
     const avgVol =
@@ -120,32 +134,35 @@ export const InspectorPanel: React.FC = () => {
               批量复制 (Ctrl+C)
             </button>
             <button
+              disabled={noUnlocked}
               onClick={() =>
                 void batchUpdateClips(
-                  selectedClipIds,
+                  unlockedIds,
                   { muted: !allMuted },
-                  `${!allMuted ? '批量静音' : '批量取消静音'} ${batchClips.length} 个片段`
+                  `${!allMuted ? '批量静音' : '批量取消静音'} ${unlockedIds.length} 个片段`
                 )
               }
-              className="py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-white/[0.08] text-[var(--text-primary)] text-[11px] cursor-pointer"
+              className="py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] disabled:opacity-40 border border-white/[0.08] text-[var(--text-primary)] text-[11px] cursor-pointer"
             >
               {allMuted ? '批量取消静音' : '批量静音'}
             </button>
             <button
+              disabled={noUnlocked}
               onClick={() =>
                 void batchUpdateClips(
-                  selectedClipIds,
+                  unlockedIds,
                   { disabled: !allDisabled },
-                  `${!allDisabled ? '批量停用' : '批量启用'} ${batchClips.length} 个片段`
+                  `${!allDisabled ? '批量停用' : '批量启用'} ${unlockedIds.length} 个片段`
                 )
               }
-              className="py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-white/[0.08] text-[var(--text-primary)] text-[11px] cursor-pointer"
+              className="py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] disabled:opacity-40 border border-white/[0.08] text-[var(--text-primary)] text-[11px] cursor-pointer"
             >
               {allDisabled ? '批量启用片段' : '批量停用片段'}
             </button>
             <button
+              disabled={noUnlocked}
               onClick={() => void deleteSelectedClips()}
-              className="py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--bg-elevated)] border border-[var(--border-subtle)]/30 text-[var(--text-secondary)] hover:text-white text-[11px] transition-colors cursor-pointer"
+              className="py-1.5 rounded-lg bg-[var(--bg-elevated)] hover:bg-[var(--error)] disabled:opacity-40 border border-[var(--border-control)] text-[var(--text-primary)] hover:text-white text-[11px] transition-colors cursor-pointer"
             >
               批量删除 (Del)
             </button>
@@ -153,13 +170,14 @@ export const InspectorPanel: React.FC = () => {
 
           <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
             <div className="flex justify-between text-[11px]">
-              <span className="text-[var(--text-secondary)]">统一音量</span>
+              <span className="text-[var(--text-secondary)]">统一音量（&gt;100% 仅导出）</span>
               <span className="text-[var(--text-primary)] tabular-nums">
                 {Math.round((bulkVolPreview ?? avgVol) * 100)}%
               </span>
             </div>
             <SpringSnapSlider
               ariaLabel="统一音量"
+              disabled={noUnlocked}
               min={0}
               max={2}
               step={0.05}
@@ -170,9 +188,9 @@ export const InspectorPanel: React.FC = () => {
               onCommit={(v) => {
                 setBulkVolPreview(null);
                 void batchUpdateClips(
-                  selectedClipIds,
+                  unlockedIds,
                   { volume: v },
-                  `已统一设置 ${batchClips.length} 个片段音量`
+                  `已统一设置 ${unlockedIds.length} 个片段音量`
                 );
               }}
             />
@@ -184,17 +202,18 @@ export const InspectorPanel: React.FC = () => {
               {filterPresets.map((p) => (
                 <button
                   key={p.id}
+                  disabled={unlockedVisualIds.length === 0}
                   onClick={() =>
                     void runOp({
                       type: 'batch_edit',
-                      ops: selectedClipIds.map((clipId) => ({
+                      ops: unlockedVisualIds.map((clipId) => ({
                         op: 'apply_color_preset',
                         clipId,
                         presetId: p.id,
                       })),
                     })
                   }
-                  className="px-2.5 py-1.5 rounded-lg text-[11px] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] border border-white/[0.06] text-[var(--text-primary)] text-left transition-colors cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] disabled:opacity-40 border border-white/[0.06] text-[var(--text-primary)] text-left transition-colors cursor-pointer"
                 >
                   {p.name}
                 </button>
@@ -207,26 +226,28 @@ export const InspectorPanel: React.FC = () => {
               <span className="text-[11px] font-medium text-[var(--text-secondary)]">批量胶片颗粒</span>
               <div className="flex gap-1.5">
                 <button
+                  disabled={unlockedVisualIds.length === 0}
                   onClick={() =>
                     void batchUpdateClips(
-                      selectedClipIds,
+                      unlockedVisualIds,
                       { filter: { grain: 0.25 } },
-                      `已为 ${batchClips.length} 个片段开启胶片颗粒`
+                      `已为 ${unlockedVisualIds.length} 个片段开启胶片颗粒`
                     )
                   }
-                  className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] hover:bg-[var(--accent)] text-[11px] text-[var(--text-primary)] cursor-pointer"
+                  className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] hover:bg-[var(--accent)] disabled:opacity-40 text-[11px] text-[var(--text-primary)] hover:text-[var(--on-action)] cursor-pointer"
                 >
                   开启 (25%)
                 </button>
                 <button
+                  disabled={unlockedVisualIds.length === 0}
                   onClick={() =>
                     void batchUpdateClips(
-                      selectedClipIds,
+                      unlockedVisualIds,
                       { filter: { grain: 0 } },
-                      `已关闭 ${batchClips.length} 个片段胶片颗粒`
+                      `已关闭 ${unlockedVisualIds.length} 个片段胶片颗粒`
                     )
                   }
-                  className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] hover:bg-[var(--bg-elevated)] text-[11px] text-[var(--text-secondary)] cursor-pointer"
+                  className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] disabled:opacity-40 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
                   关闭
                 </button>
@@ -277,10 +298,20 @@ export const InspectorPanel: React.FC = () => {
             <label className="block text-[11px] text-[var(--text-secondary)] mb-1">项目名称</label>
             <input
               value={project.name}
+              onFocus={() => { projectNameOnFocusRef.current = project.name; }}
               onChange={(e) =>
                 useEditorStore.setState({ project: { ...project, name: e.target.value } })
               }
-              onBlur={() => void saveProjectLocal(project, '重命名项目')}
+              onBlur={() => {
+                const latest = useEditorStore.getState().project;
+                const prev = projectNameOnFocusRef.current;
+                projectNameOnFocusRef.current = null;
+                if (latest && prev !== null && latest.name.trim() && latest.name !== prev) {
+                  void saveProjectLocal({ ...latest, name: latest.name.trim() }, '重命名项目');
+                } else if (latest && prev !== null && !latest.name.trim()) {
+                  useEditorStore.setState({ project: { ...latest, name: prev } });
+                }
+              }}
               className="w-full bg-[var(--bg-panel)] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
             />
           </div>
@@ -488,7 +519,13 @@ export const InspectorPanel: React.FC = () => {
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-4 text-[12px]">
+      <div className="flex-1 overflow-y-auto p-3.5 text-[12px]">
+        {track.locked && (
+          <div className="mb-3 px-2.5 py-1.5 rounded-lg bg-[var(--bg-panel)] border border-[var(--warn)]/50 text-[11px] text-[var(--warn)]">
+            当前轨道已锁定，解锁后可修改属性。
+          </div>
+        )}
+        <fieldset disabled={track.locked} className={`space-y-4 min-w-0 border-0 p-0 m-0 ${track.locked ? 'opacity-65' : ''}`}>
         {activeTab === 'basic' && (
           <>
             <div className="space-y-2">
@@ -578,7 +615,9 @@ export const InspectorPanel: React.FC = () => {
                       type="number"
                       value={Math.round(displayVal)}
                       onChange={(e) => {
-                        const val = Number(e.target.value) || 0;
+                        const raw = Number(e.target.value);
+                        if (!Number.isFinite(raw)) return;
+                        const val = field === 'width' || field === 'height' ? Math.max(2, raw) : raw;
                         if (sortedKeyframes.length > 0 && (field === 'left' || field === 'top')) {
                           upsertKeyframeLocal({ [field]: val });
                         } else {
@@ -603,15 +642,19 @@ export const InspectorPanel: React.FC = () => {
               </div>
               <SpringSnapSlider
                 ariaLabel="缩放比例"
+                disabled={track.locked || sortedKeyframes.length === 0}
                 min={0.2}
                 max={3}
                 step={0.02}
                 defaultValue={1}
                 detents={[1]}
                 value={evaluated.scale}
-                onChange={(v) => upsertKeyframeLocal({ scale: v })}
-                onCommit={(v) => upsertKeyframeLocal({ scale: v }, true)}
+                onChange={(v) => { if (sortedKeyframes.length > 0) upsertKeyframeLocal({ scale: v }); }}
+                onCommit={(v) => { if (sortedKeyframes.length > 0) upsertKeyframeLocal({ scale: v }, true); }}
               />
+              {sortedKeyframes.length === 0 && (
+                <div className="text-[10px] text-[var(--text-muted)]">先点下方「打关键帧」即可按时间缩放，或直接调整宽高。</div>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -623,6 +666,7 @@ export const InspectorPanel: React.FC = () => {
               </div>
               <SpringSnapSlider
                 ariaLabel="不透明度"
+                disabled={track.locked}
                 min={0}
                 max={1}
                 step={0.02}
@@ -647,6 +691,7 @@ export const InspectorPanel: React.FC = () => {
               </div>
               <SpringSnapSlider
                 ariaLabel="旋转角度"
+                disabled={track.locked}
                 min={-180}
                 max={180}
                 step={1}
@@ -702,15 +747,16 @@ export const InspectorPanel: React.FC = () => {
                   </button>
                   {sortedKeyframes.length > 0 && (
                     <button
-                      onClick={() =>
+                      onClick={() => {
+                        if (!activeKeyframe && !window.confirm(`确定清空全部 ${sortedKeyframes.length} 个关键帧？`)) return;
                         void runOp({
                           type: 'delete_keyframe',
                           clipId: clip.id,
                           keyframeId: activeKeyframe ? activeKeyframe.id : '*',
-                        })
-                      }
+                        });
+                      }}
                       title={activeKeyframe ? '删除当前关键帧' : '清空全部关键帧'}
-                      className="p-1 rounded hover:bg-white/[0.07] text-[var(--text-secondary)] hover:text-[var(--text-secondary)] cursor-pointer"
+                      className="p-1 rounded hover:bg-white/[0.07] text-[var(--text-secondary)] hover:text-[var(--error)] cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -844,12 +890,25 @@ export const InspectorPanel: React.FC = () => {
                   ] as const
                 ).map(([mode, label]) => {
                   const isFull =
-                    clip.transform.left === 0 &&
-                    clip.transform.top === 0 &&
-                    clip.transform.width === project.width &&
-                    clip.transform.height === project.height;
-                  const isPipLeft = !isFull && clip.transform.left < project.width * 0.25;
-                  const isPipRight = !isFull && !isPipLeft;
+                    Math.abs(clip.transform.left) <= 2 &&
+                    Math.abs(clip.transform.top) <= 2 &&
+                    Math.abs(clip.transform.width - project.width) <= 2 &&
+                    Math.abs(clip.transform.height - project.height) <= 2;
+                  const pipW = Math.round(project.width * 0.34);
+                  const pipH = Math.round(project.height * 0.34);
+                  const margin = Math.round(Math.min(project.width, project.height) * 0.04);
+                  const isPipLeft =
+                    !isFull &&
+                    Math.abs(clip.transform.width - pipW) <= 12 &&
+                    Math.abs(clip.transform.height - pipH) <= 12 &&
+                    Math.abs(clip.transform.left - margin) <= 16 &&
+                    Math.abs(clip.transform.top - (project.height - pipH - margin)) <= 16;
+                  const isPipRight =
+                    !isFull &&
+                    Math.abs(clip.transform.width - pipW) <= 12 &&
+                    Math.abs(clip.transform.height - pipH) <= 12 &&
+                    Math.abs(clip.transform.left - (project.width - pipW - margin)) <= 16 &&
+                    Math.abs(clip.transform.top - (project.height - pipH - margin)) <= 16;
                   const activeMode =
                     (mode === 'fullscreen' && isFull) ||
                     (mode === 'pip-bottom-left' && isPipLeft) ||
@@ -878,7 +937,7 @@ export const InspectorPanel: React.FC = () => {
                 <div>片段 ID：{clip.id}</div>
                 <div>源范围：{clip.inPoint.toFixed(2)}s – {clip.outPoint.toFixed(2)}s · 倍速 {clip.speed}x</div>
                 {track.kind === 'video' && gapMs > 0 && (
-                  <div role="status" className="text-amber-300">
+                  <div role="status" className="text-[var(--warn)]">
                     后方空隙 {(gapMs / 1000).toFixed(3)} 秒，可能出现黑场。仅前移本轨后续片段，其他轨道（含音频）不动，请核对同步；不操作则保留。
                     <button disabled={track.locked} className="block underline" onClick={() => void runOp({
                       type: 'close_gap_after', clipId: clip.id, expectedRevision: useEditorStore.getState().revision,
@@ -905,6 +964,7 @@ export const InspectorPanel: React.FC = () => {
                     </div>
                     <select
                       aria-label="替换备选镜头"
+                      disabled={track.locked}
                       value=""
                       onChange={(e) => {
                         const altId = e.target.value;
@@ -948,17 +1008,19 @@ export const InspectorPanel: React.FC = () => {
                     </select>
                   </div>
                 )}
-                {!isText && !isScene && mediaFiles.length > 0 && (
+                {!isText && !isScene && mediaFiles.some((m) => m.kind === clip.type) && (
                   <div className="pt-1">
                     <select
                       aria-label="手动替换源素材"
+                      disabled={track.locked}
                       value=""
                       onChange={(e) => {
                         const rel = e.target.value;
-                        const media = mediaFiles.find((m) => m.relativePath === rel);
-                        if (!media) return;
+                        const media = mediaFiles.find((m) => m.relativePath === rel && m.kind === clip.type);
+                        if (!media || track.locked) return;
                         const dur = media.duration ?? 0;
-                        const maxOut = dur > 0 ? Math.min(dur, clip.duration) : clip.duration;
+                        const neededSrc = clip.duration * clip.speed;
+                        const maxOut = dur > 0 ? Math.min(dur, neededSrc) : neededSrc;
                         patchClip(
                           {
                             src: media.relativePath,
@@ -969,10 +1031,10 @@ export const InspectorPanel: React.FC = () => {
                           true,
                         );
                       }}
-                      className="w-full bg-[var(--bg-panel)] border border-white/[0.08] rounded-lg px-2 py-1 text-[10px] text-[var(--text-secondary)] focus:outline-none"
+                      className="w-full bg-[var(--bg-panel)] border border-white/[0.08] rounded-lg px-2 py-1 text-[10px] text-[var(--text-secondary)] focus:outline-none disabled:opacity-45"
                     >
                       <option value="">或从素材库手动替换源...</option>
-                      {mediaFiles.map((m) => (
+                      {mediaFiles.filter((m) => m.kind === clip.type).map((m) => (
                         <option key={m.relativePath} value={m.relativePath}>
                           {m.name} ({(m.duration ?? 0).toFixed(1)}s)
                         </option>
@@ -992,7 +1054,7 @@ export const InspectorPanel: React.FC = () => {
           <>
             <div className="space-y-1.5">
               <div className="flex justify-between items-center text-[11px]">
-                <span className="text-[var(--text-secondary)]">音量</span>
+                <span className="text-[var(--text-secondary)]">音量（&gt;100% 仅导出）</span>
                 <div className="flex items-center gap-1.5">
                   <input
                     type="number"
@@ -1002,8 +1064,10 @@ export const InspectorPanel: React.FC = () => {
                     step={5}
                     value={Math.round(clip.volume * 100)}
                     onChange={(e) => {
-                      const pct = Math.max(0, Math.min(200, Number(e.target.value) || 0));
-                      patchClip({ volume: Number((pct / 100).toFixed(2)) }, true);
+                      const raw = Number(e.target.value);
+                      if (!Number.isFinite(raw)) return;
+                      const pct = Math.max(0, Math.min(200, raw));
+                      patchClip({ volume: Number((pct / 100).toFixed(2)) });
                     }}
                     className="w-14 bg-[var(--bg-panel)] border border-white/[0.1] rounded px-1.5 py-0.5 text-right text-[var(--text-primary)] tabular-nums"
                   />
@@ -1012,6 +1076,7 @@ export const InspectorPanel: React.FC = () => {
               </div>
               <SpringSnapSlider
                 ariaLabel="音量"
+                disabled={track.locked}
                 min={0}
                 max={2}
                 step={0.05}
@@ -1030,8 +1095,13 @@ export const InspectorPanel: React.FC = () => {
                   type="number"
                   step={0.1}
                   min={0}
+                  max={Number(clip.duration.toFixed(2))}
                   value={clip.fadeIn ?? 0}
-                  onChange={(e) => patchClip({ fadeIn: Number(e.target.value) || 0 })}
+                  onChange={(e) => {
+                    const raw = Number(e.target.value);
+                    if (!Number.isFinite(raw)) return;
+                    patchClip({ fadeIn: Number(Math.max(0, Math.min(clip.duration, raw)).toFixed(2)) });
+                  }}
                   className="mt-0.5 w-full bg-[var(--bg-panel)] border border-white/[0.1] rounded-lg px-2.5 py-1 text-[var(--text-primary)] tabular-nums"
                 />
               </label>
@@ -1041,29 +1111,36 @@ export const InspectorPanel: React.FC = () => {
                   type="number"
                   step={0.1}
                   min={0}
+                  max={Number(clip.duration.toFixed(2))}
                   value={clip.fadeOut ?? 0}
-                  onChange={(e) => patchClip({ fadeOut: Number(e.target.value) || 0 })}
+                  onChange={(e) => {
+                    const raw = Number(e.target.value);
+                    if (!Number.isFinite(raw)) return;
+                    patchClip({ fadeOut: Number(Math.max(0, Math.min(clip.duration, raw)).toFixed(2)) });
+                  }}
                   className="mt-0.5 w-full bg-[var(--bg-panel)] border border-white/[0.1] rounded-lg px-2.5 py-1 text-[var(--text-primary)] tabular-nums"
                 />
               </label>
             </div>
 
-            <div className="flex items-center justify-between pt-2 border-t border-white/[0.06]">
-              <span className="text-[11px] text-[var(--text-secondary)]">EQ 预设</span>
-              <select
-                value={clip.audioEq ?? 'flat'}
-                onChange={(e) => patchClip({ audioEq: e.target.value as Clip['audioEq'] }, true)}
-                className="bg-[var(--bg-panel)] border border-white/[0.1] rounded-lg px-2 py-1 text-[11px] text-[var(--text-primary)]"
-              >
-                <option value="flat">原声</option>
-                <option value="clear-voice">人声清晰</option>
-                <option value="voice-denoise">人声降噪 · 导出</option>
-                <option value="auto-duck">音乐自动闪避人声 · 导出</option>
-                <option value="bgm-duck">背景音压低</option>
-                <option value="podcast">播客质感</option>
-                <option value="warm-bass">温暖低音</option>
-              </select>
-              {clip.audioEq === 'auto-duck' && <p className="text-[11px] text-[var(--text-secondary)]">将对白片段设为人声清晰、人声降噪或播客，导出时音乐会跟随对白音量自动降低。</p>}
+            <div className="space-y-1.5 pt-2 border-t border-white/[0.06]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-[var(--text-secondary)]">EQ 预设</span>
+                <select
+                  value={clip.audioEq ?? 'flat'}
+                  onChange={(e) => patchClip({ audioEq: e.target.value as Clip['audioEq'] }, true)}
+                  className="bg-[var(--bg-panel)] border border-white/[0.1] rounded-lg px-2 py-1 text-[11px] text-[var(--text-primary)]"
+                >
+                  <option value="flat">原声</option>
+                  <option value="clear-voice">人声清晰 · 导出</option>
+                  <option value="voice-denoise">人声降噪 · 导出</option>
+                  <option value="auto-duck">音乐自动闪避人声 · 导出</option>
+                  <option value="bgm-duck">背景音压低 · 导出</option>
+                  <option value="podcast">播客质感 · 导出</option>
+                  <option value="warm-bass">温暖低音 · 导出</option>
+                </select>
+              </div>
+              {clip.audioEq === 'auto-duck' && <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">将对白片段设为人声清晰、人声降噪或播客，导出时音乐会跟随对白音量自动降低。</p>}
             </div>
 
             {clip.type === 'video' && (
@@ -1099,7 +1176,7 @@ export const InspectorPanel: React.FC = () => {
                 <div className="flex items-center gap-1.5">
                   <button
                     onClick={() => lutUploadRef.current?.click()}
-                    className="flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bg-elevated)] hover:bg-[var(--accent)] border border-white/[0.08] text-[11px] text-[var(--text-primary)] cursor-pointer"
+                    className="flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bg-elevated)] hover:bg-[var(--accent)] border border-white/[0.08] text-[11px] text-[var(--text-primary)] hover:text-[var(--on-action)] cursor-pointer"
                   >
                     <Upload className="w-2.5 h-2.5" />
                     <span>导入</span>
@@ -1109,7 +1186,7 @@ export const InspectorPanel: React.FC = () => {
                       onClick={() =>
                         void runOp({ type: 'apply_lut', clipId: clip.id, lutPath: '' })
                       }
-                      className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] hover:bg-[var(--bg-elevated)] text-[11px] text-[var(--text-primary)] hover:text-white cursor-pointer"
+                      className="px-2 py-0.5 rounded bg-[var(--bg-elevated)] hover:bg-[var(--bg-hover)] text-[11px] text-[var(--text-primary)] cursor-pointer"
                     >
                       清除
                     </button>
@@ -1144,6 +1221,11 @@ export const InspectorPanel: React.FC = () => {
                 className="w-full bg-[var(--bg-panel)] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-[11px] text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
               >
                 <option value="">未使用 .cube LUT</option>
+                {clip.filter.lutPath && !luts.some((l) => l.relativePath === clip.filter.lutPath) && (
+                  <option value={clip.filter.lutPath}>
+                    {clip.filter.lutName ?? clip.filter.lutPath}（文件缺失）
+                  </option>
+                )}
                 {luts.map((lut) => (
                   <option key={lut.relativePath} value={lut.relativePath}>
                     {lut.name} ({lut.relativePath})
@@ -1394,7 +1476,9 @@ export const InspectorPanel: React.FC = () => {
                 <span className="text-[11px] text-[var(--text-primary)]">字体色</span>
                 <input
                   type="color"
-                  value={clip.text.color}
+                  value={
+                    /^#[0-9a-f]{6}$/i.test(clip.text.color) ? clip.text.color : '#FFFFFF'
+                  }
                   onChange={(e) => patchClip({ text: { ...clip.text!, color: e.target.value } })}
                   className="w-5 h-5 bg-transparent border-0 cursor-pointer"
                 />
@@ -1476,20 +1560,32 @@ export const InspectorPanel: React.FC = () => {
                       className="w-5 h-5 bg-transparent border-0 cursor-pointer"
                     />
                   </label>
-                  <label className="flex items-center justify-between bg-[var(--bg-elevated)] border border-white/[0.06] rounded-lg px-2.5 py-1.5">
+                  <label className="flex items-center justify-between bg-[var(--bg-elevated)] border border-white/[0.06] rounded-lg px-2.5 py-1.5 gap-1">
                     <span className="text-[11px] text-[var(--text-primary)]">高亮底色</span>
-                    <input
-                      type="color"
-                      value={
-                        clip.text.highlightBgColor && clip.text.highlightBgColor !== 'transparent'
-                          ? clip.text.highlightBgColor
-                          : '#FFD60A'
-                      }
-                      onChange={(e) =>
-                        patchClip({ text: { ...clip.text!, highlightBgColor: e.target.value } })
-                      }
-                      className="w-5 h-5 bg-transparent border-0 cursor-pointer"
-                    />
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="color"
+                        value={
+                          clip.text.highlightBgColor && /^#[0-9a-f]{6}$/i.test(clip.text.highlightBgColor)
+                            ? clip.text.highlightBgColor
+                            : '#FFD60A'
+                        }
+                        onChange={(e) =>
+                          patchClip({ text: { ...clip.text!, highlightBgColor: e.target.value } })
+                        }
+                        className="w-5 h-5 bg-transparent border-0 cursor-pointer"
+                      />
+                      {clip.text.highlightBgColor && clip.text.highlightBgColor !== 'transparent' && (
+                        <button
+                          type="button"
+                          onClick={() => patchClip({ text: { ...clip.text!, highlightBgColor: 'transparent' } })}
+                          className="text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                          title="设为透明无底色"
+                        >
+                          清除
+                        </button>
+                      )}
+                    </div>
                   </label>
                 </div>
               )}
@@ -1509,8 +1605,13 @@ export const InspectorPanel: React.FC = () => {
                 placeholder="留空使用场景默认标题"
                 onChange={(e) => {
                   const val = e.target.value;
+                  const existing = clip.overrides?.find((o) => o.at === '#title');
                   const others = (clip.overrides ?? []).filter((o) => o.at !== '#title');
-                  const nextOverrides = val ? [...others, { at: '#title', text: val }] : others;
+                  const nextOverrides = val
+                    ? [...others, { ...(existing ?? { at: '#title' }), text: val }]
+                    : existing?.style
+                    ? [...others, { at: '#title', style: existing.style }]
+                    : others;
                   patchClip({ overrides: nextOverrides });
                 }}
                 className="mt-1 w-full bg-[var(--bg-panel)] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
@@ -1523,8 +1624,13 @@ export const InspectorPanel: React.FC = () => {
                 placeholder="留空使用场景默认副标题"
                 onChange={(e) => {
                   const val = e.target.value;
+                  const existing = clip.overrides?.find((o) => o.at === '#subtitle');
                   const others = (clip.overrides ?? []).filter((o) => o.at !== '#subtitle');
-                  const nextOverrides = val ? [...others, { at: '#subtitle', text: val }] : others;
+                  const nextOverrides = val
+                    ? [...others, { ...(existing ?? { at: '#subtitle' }), text: val }]
+                    : existing?.style
+                    ? [...others, { at: '#subtitle', style: existing.style }]
+                    : others;
                   patchClip({ overrides: nextOverrides });
                 }}
                 className="mt-1 w-full bg-[var(--bg-panel)] border border-white/[0.1] rounded-lg px-2.5 py-1.5 text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
@@ -1532,6 +1638,7 @@ export const InspectorPanel: React.FC = () => {
             </label>
           </div>
         )}
+        </fieldset>
       </div>
     </aside>
   );

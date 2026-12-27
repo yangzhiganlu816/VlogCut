@@ -25,7 +25,21 @@ export const ExportModal: React.FC = () => {
 
   useEffect(() => {
     if (project?.fps) setFps(project.fps);
+    setUseInOutRange(false);
+    setJyResult(null);
   }, [project?.id, project?.fps]);
+
+  useEffect(() => {
+    if (!showExportModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setModal('export', false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showExportModal, setModal]);
 
   if (!showExportModal || !project) return null;
 
@@ -64,25 +78,43 @@ export const ExportModal: React.FC = () => {
 
   const handleExportJianying = async () => {
     if (!activeProjectId) return;
-    const res = await fetch(`/api/projects/${encodeURIComponent(activeProjectId)}/export/jianying`, {
-      method: 'POST',
-    });
-    const data = await res.json();
-    if (res.ok) {
-      setJyResult(data.draftDir);
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(activeProjectId)}/export/jianying`, {
+        method: 'POST',
+      });
+      const text = await res.text();
+      let data: Record<string, unknown> = {};
+      try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text.slice(0, 160) }; }
+      if (!res.ok) {
+        showToast(String(data.error || '导出剪映草稿失败'), 'red');
+        return;
+      }
+      setJyResult(String(data.draftDir ?? ''));
       showToast('已生成剪映兼容草稿 JSON');
+    } catch (err) {
+      showToast(`导出剪映草稿失败: ${String(err)}`, 'red');
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-[var(--bg-elevated)]/95 backdrop-blur-2xl border border-white/[0.12] rounded-2xl shadow-2xl max-h-[92vh] overflow-y-auto text-[12px]">
+    <div
+      className="vc-modal-backdrop fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4"
+      onMouseDown={() => setModal('export', false)}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="导出成片"
+        onMouseDown={(e) => e.stopPropagation()}
+        className="vc-modal-surface w-full max-w-md bg-[var(--bg-elevated)]/95 backdrop-blur-2xl border border-white/[0.12] rounded-2xl shadow-2xl max-h-[92vh] overflow-y-auto text-[12px]"
+      >
         <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between">
           <div className="flex items-center gap-2 text-[12px] font-semibold text-[var(--text-primary)]">
             <Download className="w-4 h-4 text-[var(--text-secondary)]" />
             <span>导出成片</span>
           </div>
           <button
+            aria-label="关闭导出"
             onClick={() => setModal('export', false)}
             className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150 cursor-pointer"
           >
@@ -96,7 +128,7 @@ export const ExportModal: React.FC = () => {
               <span className="flex items-center gap-2">
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
-                    gpuInfo.recommendedEncoder === 'h264_nvenc' ? 'bg-[var(--bg-elevated)]' : 'bg-[var(--bg-elevated)]'
+                    gpuInfo.recommendedEncoder === 'h264_nvenc' ? 'ready-dot' : 'warn-dot'
                   }`}
                 />
                 <span>
@@ -190,7 +222,7 @@ export const ExportModal: React.FC = () => {
                 className="accent-[var(--accent)]"
               />
               <span>
-                仅导出入/出点区间 ({project.inOutRange.inPoint}s – {project.inOutRange.outPoint}s)
+                仅导出入/出点区间 ({project.inOutRange.inPoint.toFixed(2)}s – {project.inOutRange.outPoint.toFixed(2)}s)
               </span>
             </label>
           )}
@@ -219,18 +251,18 @@ export const ExportModal: React.FC = () => {
                   />
                 );
               })()}
-              <div className="flex items-center justify-between">
-                <span className="font-medium text-[var(--text-primary)] flex items-center gap-1.5">
-                  {renderJob.status === 'running' && <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />}
-                  {renderJob.status === 'completed' && <CheckCircle2 className="w-3.5 h-3.5 text-[var(--text-secondary)]" />}
-                  {renderJob.message}
+              <div className="flex items-center justify-between gap-2">
+                <span className={`font-medium flex items-center gap-1.5 min-w-0 ${renderJob.status === 'failed' ? 'text-[var(--error)]' : 'text-[var(--text-primary)]'}`}>
+                  {renderJob.status === 'running' && <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin text-[var(--accent)]" />}
+                  {renderJob.status === 'completed' && <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[var(--ready)]" />}
+                  <span className="break-words">{renderJob.message}</span>
                 </span>
-                <span className="tabular-nums text-[var(--text-secondary)]">{renderJob.progress}%</span>
+                <span className="tabular-nums text-[var(--text-secondary)] shrink-0">{renderJob.progress}%</span>
               </div>
               <div className="h-1.5 bg-[var(--bg-hover)] rounded-full overflow-hidden">
                 <div
                   style={{ width: `${renderJob.progress}%`, transition: 'width 260ms var(--vc-spring)' }}
-                  className="h-full bg-[var(--accent)]"
+                  className={`h-full ${renderJob.status === 'failed' ? 'bg-[var(--error)]' : 'bg-[var(--accent)]'}`}
                 />
               </div>
               {renderJob.outputPath && (
@@ -268,7 +300,7 @@ export const ExportModal: React.FC = () => {
             </div>
           )}
 
-          <button className="otio-action" onClick={async()=>{try{if(!await useEditorStore.getState().flushEdits())return;const {intelligence}=await import('./Intelligence');const {file}=await intelligence(activeProjectId!,'export.otio');const a=document.createElement('a');a.href=`/api/projects/${activeProjectId}/files/${file}`;a.download=project.name+'.otio';a.click();showToast(file)}catch(e){showToast(String(e),'red')}}}>导出 .otio 工程（DaVinci Resolve / Kdenlive）</button>
+          <button className="otio-action" onClick={async()=>{if(!activeProjectId)return;try{if(!await useEditorStore.getState().flushEdits())return;const {intelligence}=await import('./Intelligence');const {file}=await intelligence(activeProjectId,'export.otio');const a=document.createElement('a');a.href=`/api/projects/${encodeURIComponent(activeProjectId)}/files/${String(file).replace(/\\/g,'/').split('/').map(encodeURIComponent).join('/')}`;a.download=project.name+'.otio';document.body.appendChild(a);a.click();a.remove();showToast(String(file))}catch(e){showToast(String(e),'red')}}}>导出 .otio 工程（DaVinci Resolve / Kdenlive）</button>
           {jyResult && (
             <div className="p-2.5 rounded-xl bg-[var(--bg-panel)] border border-white/[0.08] text-[11px] text-[var(--text-primary)] break-all">
               剪映草稿已导出至：{jyResult}

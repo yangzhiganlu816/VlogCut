@@ -7,3 +7,13 @@
 本次源码发布不含旧桌面 ICO。五个 master-presets 色表与本项目 packages/core/src/lut.ts 的 generateBuiltinCubeLutContent 输出逐一核对一致。
 
 公开便携版与本地构建包不同：不分发 FFmpeg / FFprobe，首次按用户选择下载上游原包；其他组件声明见解压目录 licenses。详见 [Windows 说明](WINDOWS.md)。
+
+## 开源方法论与技能规范借鉴声明
+
+VlogCut 本地剪辑知识库（`assets/editorial-knowledge/styles/` 与 `modules/`）及防冲突路由架构在严格遵循本地优先、零本地模型与 MIT 开源原则的前提下，独立重编译并吸收了以下开源项目的部分方法论思路（不含上游二进制、付费模块、第三方运行时脚本或框架代码）：
+
+- **`heygen-com/hyperframes`**（Apache License 2.0）：网关式按需路由表、参考片只提炼语法不抄内容的伦理原则、量化外观与 `BANNED` 默认黑名单、H.264 暗部径向防色带经验、人机编辑同步与确定性 `Fix:` 校验提示思路。
+- **`0xhughs/director-skills`**（MIT License）：单主多辅（1 Primary + 0–3 Supporting）路由结构、视觉连续性圣经（人物/地点/色调锚点）与缺料补镜三层提示词拆解法。
+- **`ConardLi/garden-skills`**（MIT License）：OpenFilm 视觉词典启发、画面与声音双默认坑检查、三方向风格帧预览、长片第 1 章 Anchor 验收、信息图源证据核验以及防二次母带压缩与音效授权台账纪律。
+- **`Vincentwei1021/mg-styles-15`**（MIT License）：OpenFilm 视觉语汇扩展、可检验的 `Signature features` 与 `Creative seed` 分离模板、以及制作→独立审片→定向修订闭环。
+

@@ -1,4 +1,4 @@
-import { atomicWrite, withWriter, mirror, checkpoint, history, recover, revisionOf, versionInfo } from './history.js';
+import { atomicWrite, renameWithRetry, withWriter, mirror, checkpoint, history, recover, revisionOf, versionInfo } from './history.js';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -153,6 +153,8 @@ export class ProjectStore extends EventEmitter {
   private undoStacks = new Map<string, string[]>();
   private redoStacks = new Map<string, string[]>();
   private suppressWatchUntil = new Map<string, number>();
+  private lastKnownRevisions = new Map<string, string>();
+  private watchTimers = new Map<string, NodeJS.Timeout>();
   private watchers = new Map<string, fs.FSWatcher>();
   private writeLocks = new Map<string, Promise<unknown>>();
 
@@ -173,16 +175,40 @@ export class ProjectStore extends EventEmitter {
     return path.join(this.projectsDir, safe);
   }
 
+  hasProject(projectId: string): boolean {
+    if (!projectId) return false;
+    return fs.existsSync(this.getFilmHtmlPath(projectId));
+  }
+
   resolveSafeProjectFile(projectId: string, relativePath: string): string {
     const projDir = path.resolve(this.getProjectDir(projectId));
     const cleaned = String(relativePath || '').trim().replace(/^[/\\]+/, '');
     if (!cleaned) {
       throw new Error('Missing project file path.');
     }
+    if (cleaned.includes(':')) {
+      throw new Error(`Forbidden alternate data stream or drive path: ${relativePath}`);
+    }
     const target = path.resolve(projDir, cleaned);
     const rel = path.relative(projDir, target);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
       throw new Error(`Forbidden path traversal outside project directory: ${relativePath}`);
+    }
+    if (fs.existsSync(projDir)) {
+      const realProj = fs.realpathSync(projDir);
+      let probe = target;
+      while (!fs.existsSync(probe)) {
+        const parent = path.dirname(probe);
+        if (parent === probe) break;
+        probe = parent;
+      }
+      if (fs.existsSync(probe)) {
+        const realProbe = fs.realpathSync(probe);
+        const realRel = path.relative(realProj, realProbe);
+        if (realRel === '..' || realRel.startsWith('..' + path.sep) || path.isAbsolute(realRel)) {
+          throw new Error(`Forbidden symlink traversal outside project directory: ${relativePath}`);
+        }
+      }
     }
     return target;
   }
@@ -263,7 +289,11 @@ export class ProjectStore extends EventEmitter {
         if (Date.now() < until) return;
         if (timer) clearTimeout(timer);
         timer = setTimeout(async () => {
+          this.watchTimers.delete(projectId);
           try {
+            const rawHtml = fs.readFileSync(filmPath, 'utf8');
+            const nextRev = revisionOf(rawHtml);
+            if (this.lastKnownRevisions.get(projectId) === nextRev) return;
             const snapshot = await this.loadProject(projectId);
             this.appendActivity(projectId, 'system', 'external_edit', '检测到外部直接修改了 film.html');
             this.emit('project:updated', {
@@ -277,9 +307,11 @@ export class ProjectStore extends EventEmitter {
             // ignore transient partial file writes
           }
         }, 180);
+        this.watchTimers.set(projectId, timer);
       });
       watcher.on('error', () => {
         if (timer) clearTimeout(timer);
+        this.watchTimers.delete(projectId);
         try {
           watcher.close();
         } catch {
@@ -295,6 +327,8 @@ export class ProjectStore extends EventEmitter {
   }
 
   closeAllWatchers(): void {
+    for (const t of this.watchTimers.values()) clearTimeout(t);
+    this.watchTimers.clear();
     for (const w of this.watchers.values()) {
       w.close();
     }
@@ -391,16 +425,19 @@ export class ProjectStore extends EventEmitter {
   }
 
   createProject(params: { id?: string; name: string; width?: number; height?: number; fps?: number }): ProjectDocument {
-    const baseId =
+    const rawId =
       params.id?.trim() ||
       params.name
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '') ||
       `vlog-${Date.now().toString(36)}`;
+    const baseId = rawId.replace(/[^a-zA-Z0-9_-]/g, '-').replace(/^-+|-+$/g, '') || `vlog-${Date.now().toString(36)}`;
     let id = baseId;
     let suffix = 1;
-    while (fs.existsSync(this.getProjectDir(id))) {
+    // Allow initializing in-place when a folder already exists (e.g. pre-populated assets/)
+    // without film.html; only suffix when a real film.html project already occupies that ID.
+    while (fs.existsSync(this.getFilmHtmlPath(id))) {
       id = `${baseId}-${++suffix}`;
     }
     const dir = this.getProjectDir(id);
@@ -460,10 +497,12 @@ export class ProjectStore extends EventEmitter {
       const files = fs.readdirSync(subDir);
       for (const file of files) {
         const abs = path.join(subDir, file);
-        if (!fs.statSync(abs).isFile()) continue;
         const rel = `${folder}/${file}`;
+        let fileSize = 0;
         try {
           const stat = fs.statSync(abs);
+          if (!stat.isFile()) continue;
+          fileSize = stat.size;
           const version = stat.mtimeMs + ':' + stat.size;
           const cached = this.probeCache.get(abs);
           const info = cached?.version === version ? { ...cached.info } : await probeMedia(abs, rel);
@@ -475,17 +514,31 @@ export class ProjectStore extends EventEmitter {
             const pStatus = getProxyStatus(dir, rel);
             info.proxyPath = pStatus.proxyPath;
             info.proxyStatus = pStatus.proxyStatus;
-            if (pStatus.proxyStatus === 'ready' && pStatus.proxyPath)
-              info.proxyModifiedAtMs = fs.statSync(path.join(dir, pStatus.proxyPath)).mtimeMs;
+            if (pStatus.proxyStatus === 'ready' && pStatus.proxyPath) {
+              try {
+                info.proxyModifiedAtMs = fs.statSync(path.join(dir, pStatus.proxyPath)).mtimeMs;
+              } catch {
+                // proxy file disappeared mid-scan
+              }
+            }
           }
           results.push(info);
         } catch {
+          if (!fs.existsSync(abs)) continue;
           const ext = path.extname(file).toLowerCase();
+          const fallbackKind: MediaFileInfo['kind'] =
+            folder === 'scenes' || ext === '.html'
+              ? 'scene'
+              : folder === 'music' || folder === 'sfx' || /\.(mp3|wav|aac|flac|m4a|ogg|opus)$/i.test(ext)
+              ? 'audio'
+              : /\.(jpe?g|png|webp|gif|avif|heic|bmp)$/i.test(ext)
+              ? 'image'
+              : 'video';
           results.push({
             name: file,
             relativePath: rel,
-            kind: folder === 'scenes' || ext === '.html' ? 'scene' : 'video',
-            sizeBytes: fs.statSync(abs).size,
+            kind: fallbackKind,
+            sizeBytes: fileSize,
           });
         }
       }
@@ -515,7 +568,12 @@ export class ProjectStore extends EventEmitter {
     for (const file of fs.readdirSync(lutsDir)) {
       if (!file.toLowerCase().endsWith('.cube')) continue;
       const abs = path.join(lutsDir, file);
-      const stat = fs.statSync(abs);
+      let stat: fs.Stats;
+      try {
+        stat = fs.statSync(abs);
+      } catch {
+        continue;
+      }
       if (!stat.isFile()) continue;
       const builtin = builtinMap.get(file);
       let size: number | undefined;
@@ -547,23 +605,44 @@ export class ProjectStore extends EventEmitter {
     if (!sourcePath || !fs.existsSync(sourcePath)) {
       throw new Error(`LUT file not found: ${sourcePath}`);
     }
+    if (!fs.statSync(sourcePath).isFile()) {
+      throw new Error(`LUT path is not a file: ${sourcePath}`);
+    }
     const content = fs.readFileSync(sourcePath, 'utf8');
     const parsed = parseCubeLut(content);
     this.ensureBuiltinLuts(projectId);
-    const rawName = (targetName?.trim() || path.basename(sourcePath)).replace(/[<>:"/\\|?*]/g, '_');
-    const finalName = rawName.toLowerCase().endsWith('.cube') ? rawName : `${rawName}.cube`;
+    const cleaned = (targetName?.trim() || path.basename(sourcePath))
+      .replace(/[<>:"/\\|?*]/g, '_')
+      .replace(/[. ]+$/, '');
+    if (!cleaned || cleaned === '.' || cleaned === '..') {
+      throw new Error('Invalid LUT filename.');
+    }
+    const guarded = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(cleaned) ? `_${cleaned}` : cleaned;
+    const finalName = guarded.toLowerCase().endsWith('.cube') ? guarded : `${guarded}.cube`;
+    if (BUILTIN_CUBE_LUTS.some((b) => b.fileName.toLowerCase() === finalName.toLowerCase())) {
+      throw new Error(`Built-in LUT cannot be overwritten: ${finalName}`);
+    }
     const dest = this.resolveSafeProjectFile(projectId, `luts/${finalName}`);
     if (path.resolve(sourcePath) !== path.resolve(dest)) {
-      fs.copyFileSync(sourcePath, dest);
+      const tmp = `${dest}.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 6)}.tmp`;
+      try {
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(tmp, content, 'utf8');
+        renameWithRetry(tmp, dest);
+      } catch (err) {
+        try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
+        throw err;
+      }
     }
+    const stat = fs.statSync(dest);
     return {
       name: parsed.title || finalName.replace(/\.cube$/i, ''),
       relativePath: `luts/${finalName}`,
-      sizeBytes: fs.statSync(dest).size,
+      sizeBytes: stat.size,
       size: parsed.size,
       title: parsed.title,
       builtin: false,
-      modifiedAtMs: fs.statSync(dest).mtimeMs,
+      modifiedAtMs: stat.mtimeMs,
     };
   }
 
@@ -571,11 +650,12 @@ export class ProjectStore extends EventEmitter {
     const parsed = parseCubeLut(content);
     return this.withProjectLock(projectId, async () => {
       this.ensureBuiltinLuts(projectId);
-      const rawName = String(targetName || 'custom.cube').trim().replace(/[<>:"/\\|?*]/g, '_');
+      const rawName = String(targetName || 'custom.cube').trim().replace(/[<>:"/\\|?*]/g, '_').replace(/[. ]+$/, '');
       if (!rawName || rawName === '.' || rawName === '..') {
         throw new Error('Invalid LUT filename.');
       }
-      const finalName = rawName.toLowerCase().endsWith('.cube') ? rawName : `${rawName}.cube`;
+      const guarded = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(rawName) ? `_${rawName}` : rawName;
+      const finalName = guarded.toLowerCase().endsWith('.cube') ? guarded : `${guarded}.cube`;
       if (BUILTIN_CUBE_LUTS.some((b) => b.fileName.toLowerCase() === finalName.toLowerCase())) {
         throw new Error(`Built-in LUT cannot be overwritten: ${finalName}`);
       }
@@ -584,7 +664,7 @@ export class ProjectStore extends EventEmitter {
       try {
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.writeFileSync(tmp, content, 'utf8');
-        fs.renameSync(tmp, dest);
+        renameWithRetry(tmp, dest);
       } catch (err) {
         try {
           fs.rmSync(tmp, { force: true });
@@ -655,23 +735,31 @@ export class ProjectStore extends EventEmitter {
         relativePath: v.relativePath,
         proxyStatus: 'generating',
       });
-      const res = await generateProxyMedia(dir, v.relativePath, { force: options.force });
-      this.emit('proxy:updated', {
-        projectId,
-        relativePath: v.relativePath,
-        proxyStatus: 'ready',
-        proxyPath: res.proxyPath,
+      try {
+        const res = await generateProxyMedia(dir, v.relativePath, { force: options.force });
+        this.emit('proxy:updated', {
+          projectId,
+          relativePath: v.relativePath,
+          proxyStatus: 'ready',
+          proxyPath: res.proxyPath,
           proxyModifiedAtMs: fs.statSync(res.absPath).mtimeMs,
-        encoderUsed: res.encoderUsed,
-        elapsedMs: res.elapsedMs,
-      });
-      out.push({
-        relativePath: res.relativePath,
-        proxyPath: res.proxyPath,
-        encoderUsed: res.encoderUsed,
-        elapsedMs: res.elapsedMs,
-        reused: res.reused,
-      });
+          encoderUsed: res.encoderUsed,
+          elapsedMs: res.elapsedMs,
+        });
+        out.push({
+          relativePath: res.relativePath,
+          proxyPath: res.proxyPath,
+          encoderUsed: res.encoderUsed,
+          elapsedMs: res.elapsedMs,
+          reused: res.reused,
+        });
+      } catch {
+        this.emit('proxy:updated', {
+          projectId,
+          relativePath: v.relativePath,
+          proxyStatus: 'failed',
+        });
+      }
     }
     return out;
   }
@@ -679,6 +767,12 @@ export class ProjectStore extends EventEmitter {
   async loadProject(projectId: string): Promise<ProjectSnapshot> {
     const filmPath = this.getFilmHtmlPath(projectId);
     if (!fs.existsSync(filmPath)) {
+      const dir = this.getProjectDir(projectId);
+      if (fs.existsSync(dir)) {
+        throw new Error(
+          `Project "${projectId}" directory exists without film.html. Run vlog_create_project with id="${projectId}" (or "vlogcut init") to initialize it in-place without losing existing assets.`
+        );
+      }
       throw new Error(`Project "${projectId}" does not exist.`);
     }
     const filmHtml = fs.readFileSync(filmPath, 'utf8');
@@ -695,9 +789,11 @@ export class ProjectStore extends EventEmitter {
     const qaReviews = this.listQaReviews(projectId);
     this.watchProject(projectId);
 
+    const rev = revisionOf(filmHtml);
+    this.lastKnownRevisions.set(projectId, rev);
     return {
       project,
-      revision: revisionOf(filmHtml),
+      revision: rev,
       filmHtml,
       mediaFiles,
       luts,
@@ -726,6 +822,7 @@ export class ProjectStore extends EventEmitter {
       checkpoint(filmPath, previous, summary);
     }
     atomicWrite(filmPath, html);
+    this.lastKnownRevisions.set(projectId, revisionOf(html));
     try { mirror(filmPath, html); } catch (err) { console.warn('未能创建最新工程镜像', err); }
   }
 
@@ -777,12 +874,15 @@ export class ProjectStore extends EventEmitter {
     return snapshot;
   }
 
-  async saveRawFilmHtml(projectId: string, html: string, source: ActorSource = 'human'): Promise<ProjectSnapshot> {
+  async saveRawFilmHtml(projectId: string, html: string, source: ActorSource = 'human', expectedRevision?: string): Promise<ProjectSnapshot> {
     return this.withProjectLock(projectId, async () => {
       if (!html.trim() || (/<html\b/i.test(html) && !/<\/html\s*>/i.test(html))) throw new Error('工程文档不完整');
       const parsed = parseFilmHtml(html, { id: projectId });
       const filmPath = this.getFilmHtmlPath(projectId);
       const prevHtml = fs.readFileSync(filmPath, 'utf8');
+      if (expectedRevision != null && expectedRevision !== revisionOf(prevHtml)) {
+        throw new Error('时间轴已更新，请重新加载工程后再保存 film.html');
+      }
       this.guardLocked(source, prevHtml, html);
       this.writeFilmHtmlInternal(projectId, html);
       if (prevHtml !== html) this.pushUndo(projectId, prevHtml);
@@ -957,7 +1057,7 @@ export class ProjectStore extends EventEmitter {
         if (payload.clipType === 'adjustment' && !payload.trackId) {
           const res = applyBatchOps(doc,[{ ...payload, op:'add_adjustment' }],source);
           const snapshot = await this.saveProjectUnlocked(projectId,res.project,{ source, action:'add_adjustment', summary:res.summary });
-          return { snapshot, summary:res.summary, extra:{clipIds:[res.project.tracks[0].clips[0].id]} };
+          return { snapshot, summary:res.summary, extra:{clipIds:res.affectedClipIds} };
         }
         const clipParams = { ...(payload as unknown as Partial<Clip> & { type: ClipType; trackId?: string }) };
         // Fix type conflict: payload.type is 'add_clip', clipType is the actual clip type
@@ -967,8 +1067,12 @@ export class ProjectStore extends EventEmitter {
         if (outPoint === undefined && typeof payload.src === 'string') {
           const abs = this.resolveSafeProjectFile(projectId, payload.src);
           if (fs.existsSync(abs)) {
-            const info = await probeMedia(abs, payload.src);
-            outPoint = info.duration || 4;
+            try {
+              const info = await probeMedia(abs, payload.src);
+              outPoint = info.duration || 4;
+            } catch (err) {
+              if (typeof payload.duration !== 'number') throw err;
+            }
           }
         }
         const res = addClip(
@@ -1565,6 +1669,7 @@ export class ProjectStore extends EventEmitter {
   }
 
   listAnnotations(projectId: string): AiAnnotation[] {
+    if (!this.hasProject(projectId)) return [];
     return this.readJsonFile<AiAnnotation[]>(this.getAnnotationsPath(projectId), []);
   }
 
@@ -1572,83 +1677,93 @@ export class ProjectStore extends EventEmitter {
     projectId: string,
     input: Omit<AiAnnotation, 'id' | 'createdAt' | 'status'> & { status?: 'open' | 'resolved' }
   ): Promise<AiAnnotation> {
-    const list = this.listAnnotations(projectId);
-    const item: AiAnnotation = {
-      id: `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-      createdAt: new Date().toISOString(),
-      status: input.status ?? 'open',
-      author: input.author,
-      time: input.time,
-      endTime: input.endTime,
-      clipId: input.clipId,
-      point: input.point,
-      note: input.note,
-    };
-    list.unshift(item);
-    this.writeJsonFile(this.getAnnotationsPath(projectId), list);
-    this.appendActivity(projectId, input.author === 'human' ? 'human' : 'antigravity', 'add_annotation', `添加指点批注: ${input.note}`);
-    const snapshot = await this.loadProject(projectId);
-    this.emit('project:updated', {
-      projectId,
-      source: input.author === 'human' ? 'human' : 'antigravity',
-      action: 'add_annotation',
-      summary: `新增指点 AI 批注: ${input.note}`,
-      snapshot,
-    } satisfies ProjectUpdateEvent);
-    return item;
+    return this.withProjectLock(projectId, async () => {
+      const list = this.listAnnotations(projectId);
+      const item: AiAnnotation = {
+        id: `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+        createdAt: new Date().toISOString(),
+        status: input.status ?? 'open',
+        author: input.author,
+        time: input.time,
+        endTime: input.endTime,
+        clipId: input.clipId,
+        point: input.point,
+        note: input.note,
+      };
+      list.unshift(item);
+      this.writeJsonFile(this.getAnnotationsPath(projectId), list);
+      this.appendActivity(projectId, input.author === 'human' ? 'human' : 'antigravity', 'add_annotation', `添加指点批注: ${input.note}`);
+      const snapshot = await this.loadProject(projectId);
+      this.emit('project:updated', {
+        projectId,
+        source: input.author === 'human' ? 'human' : 'antigravity',
+        action: 'add_annotation',
+        summary: `新增指点 AI 批注: ${input.note}`,
+        snapshot,
+      } satisfies ProjectUpdateEvent);
+      return item;
+    });
   }
 
   async updateAnnotation(
     projectId: string,
     annotationId: string,
-    patch: Partial<Pick<AiAnnotation, 'status' | 'note'>>
+    patch: Partial<Pick<AiAnnotation, 'status' | 'note'>>,
+    source: ActorSource = 'human'
   ): Promise<AiAnnotation> {
-    const list = this.listAnnotations(projectId);
-    const target = list.find((a) => a.id === annotationId);
-    if (!target) throw new Error(`Annotation not found: ${annotationId}`);
-    if (patch.status) target.status = patch.status;
-    if (patch.note !== undefined) target.note = patch.note;
-    this.writeJsonFile(this.getAnnotationsPath(projectId), list);
-    const snapshot = await this.loadProject(projectId);
-    this.emit('project:updated', {
-      projectId,
-      source: 'antigravity',
-      action: 'update_annotation',
-      summary: `批注状态更新为 ${target.status}`,
-      snapshot,
-    } satisfies ProjectUpdateEvent);
-    return target;
+    return this.withProjectLock(projectId, async () => {
+      const list = this.listAnnotations(projectId);
+      const target = list.find((a) => a.id === annotationId);
+      if (!target) throw new Error(`Annotation not found: ${annotationId}`);
+      if (patch.status) target.status = patch.status;
+      if (patch.note !== undefined) target.note = patch.note;
+      this.writeJsonFile(this.getAnnotationsPath(projectId), list);
+      const snapshot = await this.loadProject(projectId);
+      this.emit('project:updated', {
+        projectId,
+        source,
+        action: 'update_annotation',
+        summary: `批注状态更新为 ${target.status}`,
+        snapshot,
+      } satisfies ProjectUpdateEvent);
+      return target;
+    });
   }
 
   async deleteAnnotation(projectId: string, annotationId: string): Promise<void> {
-    const list = this.listAnnotations(projectId).filter((a) => a.id !== annotationId);
-    this.writeJsonFile(this.getAnnotationsPath(projectId), list);
-    const snapshot = await this.loadProject(projectId);
-    this.emit('project:updated', {
-      projectId,
-      source: 'human',
-      action: 'delete_annotation',
-      summary: '删除批注',
-      snapshot,
-    } satisfies ProjectUpdateEvent);
+    return this.withProjectLock(projectId, async () => {
+      const list = this.listAnnotations(projectId).filter((a) => a.id !== annotationId);
+      this.writeJsonFile(this.getAnnotationsPath(projectId), list);
+      const snapshot = await this.loadProject(projectId);
+      this.emit('project:updated', {
+        projectId,
+        source: 'human',
+        action: 'delete_annotation',
+        summary: '删除批注',
+        snapshot,
+      } satisfies ProjectUpdateEvent);
+    });
   }
 
   listShotbook(projectId: string): ShotbookItem[] {
+    if (!this.hasProject(projectId)) return [];
     return this.readJsonFile<ShotbookItem[]>(this.getShotbookPath(projectId), []);
   }
 
   async saveShotbook(projectId: string, items: ShotbookItem[], source: ActorSource = 'antigravity'): Promise<ShotbookItem[]> {
-    this.writeJsonFile(this.getShotbookPath(projectId), items);
-    this.appendActivity(projectId, source, 'save_shotbook', `更新逐镜施工单 (${items.length} 个镜头)`);
-    const snapshot = await this.loadProject(projectId);
-    this.emit('project:updated', {
-      projectId,
-      source,
-      action: 'save_shotbook',
-      summary: `更新逐镜施工单 (${items.length} 个镜头)`,
-      snapshot,
-    } satisfies ProjectUpdateEvent);
-    return items;
+    return this.withProjectLock(projectId, async () => {
+      this.writeJsonFile(this.getShotbookPath(projectId), items);
+      this.appendActivity(projectId, source, 'save_shotbook', `更新逐镜施工单 (${items.length} 个镜头)`);
+      const snapshot = await this.loadProject(projectId);
+      this.emit('project:updated', {
+        projectId,
+        source,
+        action: 'save_shotbook',
+        summary: `更新逐镜施工单 (${items.length} 个镜头)`,
+        snapshot,
+      } satisfies ProjectUpdateEvent);
+      return items;
+    });
   }
 
   async updateShotbookItem(
@@ -1657,24 +1772,27 @@ export class ProjectStore extends EventEmitter {
     patch: Partial<ShotbookItem>,
     source: ActorSource = 'human'
   ): Promise<ShotbookItem> {
-    const list = this.listShotbook(projectId);
-    const target = list.find((s) => s.id === itemId);
-    if (!target) throw new Error(`Shotbook item not found: ${itemId}`);
-    Object.assign(target, patch);
-    this.writeJsonFile(this.getShotbookPath(projectId), list);
-    this.appendActivity(projectId, source, 'update_shotbook', `更新施工单镜头 #${target.index} (${target.gateStatus})`);
-    const snapshot = await this.loadProject(projectId);
-    this.emit('project:updated', {
-      projectId,
-      source,
-      action: 'update_shotbook',
-      summary: `镜头 #${target.index} 状态更新为 ${target.gateStatus}`,
-      snapshot,
-    } satisfies ProjectUpdateEvent);
-    return target;
+    return this.withProjectLock(projectId, async () => {
+      const list = this.listShotbook(projectId);
+      const target = list.find((s) => s.id === itemId);
+      if (!target) throw new Error(`Shotbook item not found: ${itemId}`);
+      Object.assign(target, patch);
+      this.writeJsonFile(this.getShotbookPath(projectId), list);
+      this.appendActivity(projectId, source, 'update_shotbook', `更新施工单镜头 #${target.index} (${target.gateStatus})`);
+      const snapshot = await this.loadProject(projectId);
+      this.emit('project:updated', {
+        projectId,
+        source,
+        action: 'update_shotbook',
+        summary: `镜头 #${target.index} 状态更新为 ${target.gateStatus}`,
+        snapshot,
+      } satisfies ProjectUpdateEvent);
+      return target;
+    });
   }
 
   listQaReviews(projectId: string): QaReviewEntry[] {
+    if (!this.hasProject(projectId)) return [];
     return this.readJsonFile<QaReviewEntry[]>(this.getQaReviewsPath(projectId), []);
   }
 
@@ -1683,28 +1801,30 @@ export class ProjectStore extends EventEmitter {
     entry: Omit<QaReviewEntry, 'id' | 'createdAt'>,
     source: ActorSource = 'antigravity'
   ): Promise<QaReviewEntry> {
-    const list = this.listQaReviews(projectId);
-    const item: QaReviewEntry = {
-      id: `qa-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-      createdAt: new Date().toISOString(),
-      ...entry,
-    };
-    list.unshift(item);
-    this.writeJsonFile(this.getQaReviewsPath(projectId), list.slice(0, 30));
-    this.appendActivity(
-      projectId,
-      source,
-      'qa_review',
-      `See-Cut-Loop v${item.version} 质检${item.passed ? '通过' : '未通过'}: ${item.scoreNotes}`
-    );
-    const snapshot = await this.loadProject(projectId);
-    this.emit('project:updated', {
-      projectId,
-      source,
-      action: 'qa_review',
-      summary: `See-Cut-Loop v${item.version} 质检记录已保存`,
-      snapshot,
-    } satisfies ProjectUpdateEvent);
-    return item;
+    return this.withProjectLock(projectId, async () => {
+      const list = this.listQaReviews(projectId);
+      const item: QaReviewEntry = {
+        id: `qa-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+        createdAt: new Date().toISOString(),
+        ...entry,
+      };
+      list.unshift(item);
+      this.writeJsonFile(this.getQaReviewsPath(projectId), list.slice(0, 30));
+      this.appendActivity(
+        projectId,
+        source,
+        'qa_review',
+        `See-Cut-Loop v${item.version} 质检${item.passed ? '通过' : '未通过'}: ${item.scoreNotes}`
+      );
+      const snapshot = await this.loadProject(projectId);
+      this.emit('project:updated', {
+        projectId,
+        source,
+        action: 'qa_review',
+        summary: `See-Cut-Loop v${item.version} 质检记录已保存`,
+        snapshot,
+      } satisfies ProjectUpdateEvent);
+      return item;
+    });
   }
 }

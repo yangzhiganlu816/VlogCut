@@ -65,7 +65,7 @@ function buildNodeEntry(esbuildBin, name) {
 }
 
 function verifyExecutables() {
-  for (const name of ['VlogCut.exe','bin/vlogcut-cli.exe','bin/vlogcut-mcp.exe','bin/ffmpeg.exe','bin/ffprobe.exe','bin/node.exe','bin/vlogcut-cli.cjs','bin/vlogcut-mcp.cjs','app/index.html','assets/editorial-knowledge/storytelling/establishing-shot.md']) {
+  for (const name of ['VlogCut.exe','bin/vlogcut-cli.exe','bin/vlogcut-mcp.exe','bin/ffmpeg.exe','bin/ffprobe.exe','bin/node.exe','bin/vlogcut-cli.cjs','bin/vlogcut-mcp.cjs','app/index.html','assets/editorial-knowledge/storytelling/establishing-shot.md','assets/skills-manifest.json']) {
     const file = path.join(releaseDir,name);
     if (!fs.statSync(file,{throwIfNoEntry:false})?.size) throw new Error('发布文件缺失或为空: '+file);
   }
@@ -152,6 +152,10 @@ function main() {
     copyDirFresh(path.join(repoRoot, 'integrations'), integrationsOutDir);
     copyDirFresh(path.join(repoRoot,'assets','master-presets'),path.join(releaseDir,'assets','master-presets'));
     copyDirFresh(path.join(repoRoot,'assets','editorial-knowledge'),path.join(releaseDir,'assets','editorial-knowledge'));
+    for (const assetJson of ['skills-manifest.json', 'upstream-watch.json']) {
+      const srcJson = path.join(repoRoot, 'assets', assetJson);
+      if (fs.existsSync(srcJson)) fs.copyFileSync(srcJson, path.join(releaseDir, 'assets', assetJson));
+    }
 
     const ffmpegSrc = path.join(repoRoot, 'node_modules', 'ffmpeg-static', 'ffmpeg.exe');
     const ffprobeSrc = path.join(repoRoot, 'node_modules', 'ffprobe-static', 'bin', 'win32', 'x64', 'ffprobe.exe');
@@ -205,13 +209,14 @@ function main() {
     fs.writeFileSync(
       path.join(releaseDir, '使用说明.txt'),
       [
-        'VlogCut Studio 3.1.0-beta.1 (Windows 桌面便携版)',
+        'VlogCut Studio 3.1.0-beta.2 (Windows 桌面便携版)',
         '====================================',
         '',
         '1. 双击根目录 VlogCut.exe 即可直接启动（内置 WebView2 桌面端 + 本地 4310 服务 + 自动硬件编码 / CPU 回退）。',
-        '2. bin\\vlogcut-cli.exe：命令行与服务入口（studio / render / jumpcut / doctor / setup-agents）。',
-        '3. bin\\vlogcut-mcp.exe：独立 MCP 协议端（可在 Studio 右上角点击 AI 接入 ->「选择客户端并确认」或运行 `bin\\vlogcut-cli.exe setup-agents --apply --target codex` 配置选定的客户端（codex / antigravity / dsh / claude））。',
-        '4. projects\\：默认 Vlog 工程与导出成片存放目录；支持整体打包移动该文件夹。',
+        '2. bin\\vlogcut-cli.exe：命令行与服务入口（studio / render / jumpcut / doctor / setup-agents / skills）。',
+        '3. bin\\vlogcut-mcp.exe：独立 MCP 协议端（可在 Studio 右上角点击 AI 接入 ->「选择客户端并确认」，支持 16 款国内外主流客户端及通用 MCP 接入）。',
+        '4. 本地风格知识库：内置 12 套风格提示词卡与 4 个按需模块；默认纯离线，可在 AI 接入面板或运行 `bin\\vlogcut-cli.exe skills check|update|rollback` 按需校验更新。',
+        '5. projects\\：默认 Vlog 工程与导出成片存放目录；支持整体打包移动该文件夹。',
       ].join('\r\n') + '\r\n',
       'utf8'
     );

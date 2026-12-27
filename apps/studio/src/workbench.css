@@ -119,7 +119,7 @@ aside textarea {
   color: var(--accent);
   background: var(--soft-accent);
 }
-#root :is(button, input, select, textarea, summary):focus-visible {
+:is(button, input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -228,7 +228,7 @@ aside textarea {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 1px #ffffff12;
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
   pointer-events: none;
 }
 .media-cover span {
@@ -454,11 +454,11 @@ aside textarea {
   height: calc(100% - 19px);
 }
 .timeline .clip-selected {
-  outline-color: #f2f2f2;
-  box-shadow: inset 0 0 0 2px white;
+  outline-color: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 .timeline .clip-selected::after {
-  border-color: white;
+  border-color: var(--accent);
 }
 .timeline .vc-needle,
 .timeline .vc-needle > div {
@@ -496,13 +496,16 @@ aside textarea {
       opacity 140ms var(--ease-press),
       transform 140ms var(--ease-press);
   }
-  #root :is(header, .transport, .library-actions) button:enabled:not(:focus-visible),
+  #root :is(header, .transport, .edit-tools, nav, aside, .library-actions) button:enabled:not([role='switch']):not(:focus-visible),
+  [role='dialog'] button:enabled:not([role='switch']):not(:focus-visible),
   #root .import-media {
     transition:
       transform 130ms var(--ease-press),
-      background-color 130ms var(--ease-press);
+      background-color 130ms var(--ease-press),
+      color 130ms var(--ease-press);
   }
-  #root :is(header, .transport, .library-actions, .media-overlay) button:enabled:active:not(:focus-visible),
+  #root :is(header, .transport, .edit-tools, nav, aside, .library-actions, .media-overlay) button:enabled:not([role='switch']):active:not(:focus-visible),
+  [role='dialog'] button:enabled:not([role='switch']):active:not(:focus-visible),
   #root .import-media:active:not(:focus-visible) {
     transform: scale(0.97);
   }
@@ -599,11 +602,19 @@ aside textarea {
 }
 #root .transform-frame { box-shadow: 0 0 0 1px #0008, inset 0 0 0 1px #fff5; }
 #root .transform-dot { box-shadow: 0 0 0 1px #0009; }
-#root .vc-ai, #root .vc-open { color-scheme: inherit; }
+.vc-ai, .vc-open { color-scheme: inherit; }
 #root ::selection { background: var(--accent); color: var(--on-action); }
 @media (hover:hover) and (pointer:fine) {
   #root button.bg-\[var\(--accent\)\].text-white:enabled:hover {
     background: var(--action-hover);
     color: var(--on-action);
+  }
+  button.hover\:bg-\[var\(--accent\)\]:not(.bg-\[var\(--accent\)\]):enabled:hover {
+    background-color: var(--accent);
+    color: var(--on-action);
+  }
+  button.hover\:bg-\[var\(--error\)\]:enabled:hover {
+    background-color: #dc2626;
+    color: #fff;
   }
 }

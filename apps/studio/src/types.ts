@@ -192,8 +192,12 @@ export interface ProjectDocument {
   version: number;
 }
 
+export type AgentTargetId = string;
+
+export type ActorSource = 'human' | 'cli' | 'system' | (string & {});
+
 export interface AiCursorState {
-  agent: 'antigravity' | 'codex' | 'dsh' | 'claude-code' | 'cli';
+  agent: string;
   time: number;
   label: string;
   updatedAt: string;
@@ -292,7 +296,7 @@ export interface AiAnnotation {
 export interface AiActivityLogEntry {
   id: string;
   timestamp: string;
-  source: 'human' | 'antigravity' | 'codex' | 'dsh' | 'claude-code' | 'cli' | 'system';
+  source: ActorSource;
   action: string;
   summary: string;
 }
@@ -373,10 +377,24 @@ export interface IntegrationInfo {
   studioUrl: string;
   mcpEntry: string;
   repoRoot: string;
+  projectsDir: string;
+  command: string;
+  args: string[];
+  isPackaged?: boolean;
   dshMcpYaml: string;
   claudeMcpJson: string;
   antigravityMcpJson: string;
   codexToml: string;
+  agentConfigs?: Partial<Record<AgentTargetId, string>>;
+  genericEnv?: Record<string, string>;
+  genericMcpJson?: string;
+  genericVscodeMcpJson?: string;
+  genericOpencodeMcpJson?: string;
+  genericToml?: string;
+  genericSkillSrc?: string;
+  genericSkillPrompt?: string;
+  genericCliCommand?: string;
+  sharedSkillsSrc?: string;
   setupCommand: string;
   antigravitySkillSrc: string;
   codexSkillSrc: string;

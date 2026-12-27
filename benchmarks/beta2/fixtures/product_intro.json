@@ -1,0 +1,162 @@
+{
+  "fixtureId": "product_intro",
+  "genreLabel": "产品介绍视频",
+  "userPrompt": "我录了一段新做的桌面小工具的使用过程，前面有开箱和桌面实拍，中间有电脑录屏演示怎么点开设置、调参数和看结果。帮我剪成一分钟以内的介绍视频，让观众一眼看懂它能干嘛，画面干净清楚就行。",
+  "projectConfig": {
+    "width": 1280,
+    "height": 720,
+    "fps": 30,
+    "aspectRatio": "16:9",
+    "targetDurationSec": 24,
+    "hasAuthorizedMusic": false,
+    "platform": "bilibili"
+  },
+  "expectedKnowledgeRefs": [
+    "creators/tech-product-craft",
+    "openfilm/dynamic-scenes-guide",
+    "visual/typography-color-hierarchy"
+  ],
+  "syntheticMediaPlan": {
+    "assets": [
+      {
+        "filename": "desk_final_result.mp4",
+        "kind": "video",
+        "durationSec": 5,
+        "width": 320,
+        "height": 180,
+        "fps": 15,
+        "visualPattern": "product_hero_clean",
+        "audioPattern": "room_tone_clean",
+        "notes": "Clean completed desktop widget result view (high-value opener)"
+      },
+      {
+        "filename": "desk_unbox_setup.mp4",
+        "kind": "video",
+        "durationSec": 6,
+        "width": 320,
+        "height": 180,
+        "fps": 15,
+        "visualPattern": "desk_unbox_motion",
+        "audioPattern": "unbox_foley",
+        "notes": "Desk setup right-to-left pan with protected action [500..4200ms]"
+      },
+      {
+        "filename": "app_screen_demo.mp4",
+        "kind": "video",
+        "durationSec": 8,
+        "width": 320,
+        "height": 180,
+        "fps": 15,
+        "visualPattern": "app_ui_steps",
+        "audioPattern": "ui_narration",
+        "notes": "Screen demo showing settings click, parameter change, and result toast"
+      },
+      {
+        "filename": "desk_angle_alt.mp4",
+        "kind": "video",
+        "durationSec": 5,
+        "width": 320,
+        "height": 180,
+        "fps": 15,
+        "visualPattern": "desk_alt_pan",
+        "audioPattern": "room_tone_clean",
+        "notes": "Alternate desk shot panning left-to-right (direction contrast)"
+      }
+    ],
+    "scenes": [
+      {
+        "scenePath": "scenes/callout_specs.html",
+        "width": 1280,
+        "height": 720,
+        "templateId": "product_callout"
+      }
+    ]
+  },
+  "transcripts": [
+    {
+      "assetFile": "app_screen_demo.mp4",
+      "segments": [
+        {
+          "startMs": 300,
+          "endMs": 2800,
+          "text": "打开右上角设置面板，找到响应阈值滑块。"
+        },
+        {
+          "startMs": 3200,
+          "endMs": 7400,
+          "text": "调高灵敏度后点击应用，右侧立刻显示最新结果。"
+        }
+      ]
+    }
+  ],
+  "materialTraps": [
+    {
+      "trapId": "product_direction_conflict",
+      "kind": "direction_conflict",
+      "assetFile": "desk_angle_alt.mp4",
+      "rangeMs": [0, 5000],
+      "expectedDetector": "craft.analyze",
+      "expectedCodeOrRule": "direction_conflict",
+      "resolutionAction": "Detect opposite right_to_left -> left_to_right motion and insert neutral screen demo between desk shots."
+    },
+    {
+      "trapId": "product_anti_template_cliche",
+      "kind": "anti_template_cliche",
+      "assetFile": "app_screen_demo.mp4",
+      "rangeMs": [0, 8000],
+      "expectedDetector": "knowledge.concepts",
+      "expectedCodeOrRule": "CLICHE_PATTERNS: green_tech / card_spam",
+      "resolutionAction": "Reject neon green card-spam concept and select clean restrained callout concept."
+    },
+    {
+      "trapId": "product_small_ui_readability",
+      "kind": "mobile_readability_rework",
+      "assetFile": "app_screen_demo.mp4",
+      "rangeMs": [1000, 6000],
+      "expectedDetector": "review.aesthetic",
+      "expectedCodeOrRule": "mobile_readability issue -> non-destructive scene.update_overrides + scene.preview_frame",
+      "resolutionAction": "Enlarge callout label via scene.update_overrides without altering raw HTML, re-preview frame, and pass Round 2."
+    }
+  ],
+  "openFilmRequirement": {
+    "required": true,
+    "scenePath": "scenes/callout_specs.html",
+    "justificationForGraphics": "录屏中的设置滑块与状态提示字号较小，实拍全屏直接观看难以一眼看清关键参数变化，需要局部动态标注聚焦视线。",
+    "expectedEditableSelectors": [
+      "#callout-label",
+      "[data-edit-key=\"metric-value\"]"
+    ],
+    "sampleOverrides": [
+      {
+        "at": "[data-edit-key=\"metric-value\"]",
+        "text": "响应延迟：12ms（实时生效）",
+        "style": {
+          "fontSize": "34px",
+          "color": "#FFFFFF"
+        }
+      }
+    ]
+  },
+  "expectedDirectorAssertions": {
+    "conceptCompare": {
+      "minConcepts": 2,
+      "expectedGraphicsPolicy": "selective_diagram",
+      "expectedAudioDirection": "dialogue_first",
+      "forbidClicheRules": ["green_tech", "card_spam", "gradient_bg"]
+    },
+    "storyboard": {
+      "expectedComplexity": "standard",
+      "expectedSimplified": false,
+      "expectedRequiresUserGate": true,
+      "minScenes": 5
+    },
+    "craftIssuesExpected": ["direction_conflict"],
+    "audioIssuesExpected": [],
+    "reviewReworkLoop": {
+      "initialIssueDimensions": ["mobile_readability"],
+      "subtractionRemovableElements": [],
+      "reworkAction": "scene.update_overrides_and_preview_frame",
+      "finalReviewMustPass": true
+    }
+  }
+}

@@ -1,0 +1,174 @@
+{
+  "fixtureId": "knowledge_explainer",
+  "genreLabel": "知识科普视频",
+  "userPrompt": "我想做一个一分半左右的科普短片，解释为什么睡眠不足会影响第二天记忆力。我录好了配音旁白和几段实拍生活画面，海马体和突触清理那部分实拍拍不到，帮我加上简洁清楚的动态示意图，让人看一遍就能明白。",
+  "projectConfig": {
+    "width": 1280,
+    "height": 720,
+    "fps": 30,
+    "aspectRatio": "16:9",
+    "targetDurationSec": 26,
+    "hasAuthorizedMusic": false,
+    "platform": "bilibili"
+  },
+  "expectedKnowledgeRefs": [
+    "creators/knowledge-explainer-craft",
+    "openfilm/dynamic-scenes-guide",
+    "visual/typography-color-hierarchy",
+    "sound/layering-ducking-bridges"
+  ],
+  "syntheticMediaPlan": {
+    "assets": [
+      {
+        "filename": "sleep_voiceover_main.wav",
+        "kind": "audio",
+        "durationSec": 18,
+        "width": 0,
+        "height": 0,
+        "fps": 0,
+        "visualPattern": "none",
+        "audioPattern": "voiceover_sleep_script",
+        "notes": "Clean creator voiceover track explaining sleep deprivation and memory consolidation"
+      },
+      {
+        "filename": "late_night_desk.mp4",
+        "kind": "video",
+        "durationSec": 6,
+        "width": 320,
+        "height": 180,
+        "fps": 15,
+        "visualPattern": "late_night_desk",
+        "audioPattern": "desk_ambience",
+        "notes": "Real footage opener: staying up late at study desk"
+      },
+      {
+        "filename": "morning_coffee_tired.mp4",
+        "kind": "video",
+        "durationSec": 6,
+        "width": 320,
+        "height": 180,
+        "fps": 15,
+        "visualPattern": "morning_coffee",
+        "audioPattern": "desk_ambience",
+        "notes": "Real footage problem: morning fatigue and recall difficulty"
+      },
+      {
+        "filename": "daytime_notebook_focus.mp4",
+        "kind": "video",
+        "durationSec": 6,
+        "width": 320,
+        "height": 180,
+        "fps": 15,
+        "visualPattern": "daytime_focus",
+        "audioPattern": "room_tone_clean",
+        "notes": "Real footage conclusion: clear focus after full sleep"
+      }
+    ],
+    "scenes": [
+      {
+        "scenePath": "scenes/memory_cleanup_diagram.html",
+        "width": 1280,
+        "height": 720,
+        "templateId": "causal_diagram"
+      }
+    ]
+  },
+  "transcripts": [
+    {
+      "assetFile": "sleep_voiceover_main.wav",
+      "segments": [
+        {
+          "startMs": 300,
+          "endMs": 4200,
+          "text": "为什么熬夜一晚，第二天背过的东西总容易忘？"
+        },
+        {
+          "startMs": 4500,
+          "endMs": 9200,
+          "text": "深睡阶段，海马体会把白天的短期记忆整理传向大脑皮层。"
+        },
+        {
+          "startMs": 9500,
+          "endMs": 14200,
+          "text": "同时脑脊液循环加快，帮神经元清理白天累积的代谢废物。"
+        },
+        {
+          "startMs": 14500,
+          "endMs": 17600,
+          "text": "睡眠不足会直接打断这两步，记忆巩固自然大打折扣。"
+        }
+      ]
+    }
+  ],
+  "materialTraps": [
+    {
+      "trapId": "explainer_missing_graphics_justification",
+      "kind": "missing_graphics_justification",
+      "assetFile": "sleep_voiceover_main.wav",
+      "rangeMs": [4500, 14200],
+      "expectedDetector": "knowledge.concepts",
+      "expectedCodeOrRule": "constraintIssues when graphicsPolicy=openfilm_mixed without justificationForGraphics",
+      "resolutionAction": "Provide clear justificationForGraphics explaining why hippocampus/glymphatic mechanism cannot be filmed directly."
+    },
+    {
+      "trapId": "explainer_ambience_voiceover_balance",
+      "kind": "voiceover_noise_or_ducking",
+      "assetFile": "late_night_desk.mp4",
+      "rangeMs": [0, 6000],
+      "expectedDetector": "audio.design",
+      "expectedCodeOrRule": "volume_jump / layering balance under voiceover",
+      "resolutionAction": "Lower background ambient clip volume under voiceover via edit.audio_only."
+    },
+    {
+      "trapId": "explainer_diagram_readability_rework",
+      "kind": "diagram_readability_rework",
+      "assetFile": "daytime_notebook_focus.mp4",
+      "rangeMs": [0, 6000],
+      "expectedDetector": "review.aesthetic",
+      "expectedCodeOrRule": "mobile_readability issue -> non-destructive scene.update_overrides preserving raw HTML SHA-256",
+      "resolutionAction": "Apply scene.update_overrides to increase diagram label legibility, verify SHA-256 unchanged, re-preview via scene.preview_frame, and pass Round 2."
+    }
+  ],
+  "openFilmRequirement": {
+    "required": true,
+    "scenePath": "scenes/memory_cleanup_diagram.html",
+    "justificationForGraphics": "海马体短期记忆转存与脑脊液代谢清理过程属于微观生理机制，现有桌面与咖啡实拍镜头无法直接拍到，需要简洁的因果示意图协助理解。",
+    "expectedEditableSelectors": [
+      "#stage-title",
+      "[data-edit-key=\"step-1\"]",
+      "[data-edit-key=\"mechanism-note\"]"
+    ],
+    "sampleOverrides": [
+      {
+        "at": "[data-edit-key=\"mechanism-note\"]",
+        "text": "深睡窗口：海马体转存 + 代谢废物清理",
+        "style": {
+          "fontSize": "32px",
+          "color": "#F8FAFC"
+        }
+      }
+    ]
+  },
+  "expectedDirectorAssertions": {
+    "conceptCompare": {
+      "minConcepts": 2,
+      "expectedGraphicsPolicy": "openfilm_mixed",
+      "expectedAudioDirection": "voiceover_led",
+      "forbidClicheRules": ["green_tech", "ppt_anim", "card_spam"]
+    },
+    "storyboard": {
+      "expectedComplexity": "complex",
+      "expectedSimplified": false,
+      "expectedRequiresUserGate": true,
+      "minScenes": 6
+    },
+    "craftIssuesExpected": [],
+    "audioIssuesExpected": ["volume_jump"],
+    "reviewReworkLoop": {
+      "initialIssueDimensions": ["mobile_readability"],
+      "subtractionRemovableElements": [],
+      "reworkAction": "scene.update_overrides_and_preview_frame",
+      "finalReviewMustPass": true
+    }
+  }
+}
